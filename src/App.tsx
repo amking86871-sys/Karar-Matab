@@ -307,11 +307,7 @@ export default function App() {
       },
     })
       .then(async (res) => {
-        if (!res.ok) {
-          setAuthToken(null);
-          setUser(null);
-          return;
-        }
+        if (!res.ok) return;
         const data = (await res.json()) as { user?: { name: string; email: string } };
         if (data.user) {
           setUser(data.user);

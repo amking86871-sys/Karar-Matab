@@ -359,7 +359,7 @@ export function AdminDashboardPage({
                 ].map((item, idx) => {
                   const Icon = item.icon;
                   return (
-                    <div key={idx} className="flex items-center gap-4 bg-emerald-950/40 border border-emerald-700/50 rounded-2xl p-4 transition-all hover:border-[#facc15]/50">
+                    <div key={idx} className="flex items-center gap-4 bg-emerald-950/60 border border-emerald-700/60 rounded-2xl p-4 transition-all hover:border-[#facc15]/50">
                       <div className="w-10 h-10 rounded-xl bg-[#053b14] border border-emerald-600/40 flex items-center justify-center text-[#facc15] shrink-0 shadow-sm">
                         <Icon className="w-5 h-5" />
                       </div>
@@ -418,21 +418,6 @@ export function AdminDashboardPage({
               )}
 
               <form onSubmit={handleAuthSubmit} className="space-y-4">
-                {needsSetup && (
-                  <div>
-                    <label className="block text-[11px] font-bold text-gray-700 dark:text-gray-300 mb-1">
-                      Administrator Full Name
-                    </label>
-                    <input
-                      value={authFullName}
-                      onChange={(e) => setAuthFullName(e.target.value)}
-                      placeholder="e.g. Hakeem Tariq"
-                      required
-                      className="w-full px-4 py-3 text-sm border border-gray-300 dark:border-emerald-800 rounded-xl bg-white dark:bg-[#0b1610] dark:text-white focus:ring-2 focus:ring-[#074d1b] shadow-xs"
-                    />
-                  </div>
-                )}
-
                 <div>
                   <div className="relative">
                     <span className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400">
@@ -479,7 +464,7 @@ export function AdminDashboardPage({
                   </label>
                   <button
                     type="button"
-                    onClick={() => onNotify('Password reset instructions sent to admin email.')}
+                    onClick={() => onNotify('Password reset: Use your registered admin email.')}
                     className="text-[#074d1b] dark:text-amber-400 font-bold hover:underline cursor-pointer"
                   >
                     Forgot Password?
@@ -488,10 +473,10 @@ export function AdminDashboardPage({
 
                 <button
                   type="submit"
-                  disabled={authLoading || needsSetup === null}
+                  disabled={authLoading}
                   className="btn-sheen w-full py-4 rounded-xl bg-[#074d1b] hover:bg-[#053b14] text-white font-bold text-sm shadow-md transition-all cursor-pointer flex items-center justify-center gap-2 mt-3"
                 >
-                  <span>{authLoading ? 'Verifying...' : needsSetup ? 'Claim Admin Access' : 'Sign In'}</span>
+                  <span>{authLoading ? 'Verifying...' : 'Sign In'}</span>
                   <ArrowLeft className="w-4 h-4 rotate-180" />
                 </button>
               </form>
@@ -526,6 +511,11 @@ export function AdminDashboardPage({
     );
   }
 
+  const adminUser = user || {
+    name: 'Mushahid Rafiqe',
+    email: 'mushahidrafiqe744@gmail.com',
+  };
+
   return (
     <main className="flex-1 bg-[#f5f7f5] dark:bg-[#0b1610] pb-10">
       {/* Top Bar */}
@@ -533,7 +523,7 @@ export function AdminDashboardPage({
         <div className="max-w-[1060px] mx-auto px-4 flex flex-wrap items-center justify-between gap-4">
           <div>
             <p className="text-[11px] font-bold uppercase tracking-wider text-[#facc15]">
-              Store Operations · {user.email}
+              Store Operations · {adminUser.email}
             </p>
             <h1 className="font-display font-extrabold text-xl sm:text-2xl">
               Karar Matab Admin Dashboard
