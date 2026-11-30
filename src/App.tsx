@@ -474,8 +474,7 @@ export default function App() {
   };
 
   const openProduct = (product: Product) => {
-    setQuickViewProduct(product);
-    setRecentlyViewedIds((prev) => [product.id, ...prev.filter((id) => id !== product.id)].slice(0, 4));
+    openProductPage(product);
   };
 
   const recentlyViewedProducts = useMemo(() => {
