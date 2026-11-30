@@ -1,0 +1,1439 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  ArrowLeft,
+  CheckCircle2,
+  Clock,
+  Eye,
+  EyeOff,
+  HelpCircle,
+  Leaf,
+  Lock,
+  LogOut,
+  Mail,
+  MapPin,
+  MessageCircle,
+  PackageCheck,
+  Phone,
+  ShieldCheck,
+  ShoppingCart,
+  SlidersHorizontal,
+  Sparkles,
+  Star,
+  Truck,
+  UserCheck,
+} from 'lucide-react';
+import {
+  ALL_PRODUCTS,
+  BASKET_PICK_OPTIONS,
+  BUNDLE_DEALS,
+  CUSTOM_BASKETS,
+  FLASH_OFFER_PRODUCTS,
+  HEALTH_CATEGORIES,
+  SUPER_DEALS,
+  UPCOMING_FORMULATIONS,
+  BasketDeal,
+  Product,
+} from '../data/products';
+import { supabase } from '../lib/supabase';
+import { PlacedOrder, buildWhatsAppOrderUrl } from './StoreModals';
+
+export type SitePageId =
+  | 'remedies'
+  | 'deals'
+  | 'baskets'
+  | 'consult'
+  | 'blog'
+  | 'track'
+  | 'about'
+  | 'contact'
+  | 'faq'
+  | 'privacy'
+  | 'terms'
+  | 'login';
+
+interface BlogArticle {
+  id: string;
+  title: string;
+  readTime: string;
+  category: string;
+  summary: string;
+  content: string[];
+  relatedProductId: string;
+}
+
+const BLOG_ARTICLES: BlogArticle[] = [
+  {
+    id: 'shilajit-vitality',
+    title: 'How Pure Himalayan Shilajit Restores Daily Vitality & Stamina',
+    readTime: '4 min read',
+    category: "Men's Vitality",
+    summary:
+      'Discover why classical Unani Hakims prize purified mountain Shilajit rich in fulvic acid and 84+ trace minerals.',
+    content: [
+      'In classical Tibb-e-Unani, authentic Shilajit (Salajeet) is purified using herbal decoctions so heavy impurities are removed while preserving its natural fulvic mineral matrix.',
+      'Taken in a pea-sized portion dissolved in warm milk or lukewarm water, it supports cellular energy metabolism, reduces afternoon fatigue, and promotes healthy recovery after physical work.',
+      'At Karar Matab, every batch is shade-purified and tested for clean solubility before jarring.',
+    ],
+    relatedProductId: 'best-1',
+  },
+  {
+    id: 'gut-balance-unani',
+    title: 'Gentle Gut & Piles Comfort with Classical Triphala & Majoon e Ajeeb',
+    readTime: '3 min read',
+    category: 'Piles & Gut Care',
+    summary:
+      'Learn how balancing digestive heat (Safra) with cooling fruits and figs keeps bowel movement effortless.',
+    content: [
+      'Chronic constipation and acidity often stem from dry digestive heat. Harsh chemical laxatives irritate the gut lining over time.',
+      'Classical Unani remedies combine Anjeer (figs), Triphala (Amla, Haritaki, Bibhitaki), and gentle carminative herbs to soften digestion naturally without dependency.',
+      'Pairing warm water in the morning with light herbal churna restores regular comfort within days.',
+    ],
+    relatedProductId: 'flash-2',
+  },
+  {
+    id: 'cold-pressed-oils',
+    title: 'Cold-Pressed Argan & Juniper Oils for Joint Mobility and Hair Roots',
+    readTime: '5 min read',
+    category: 'Herbal Oils',
+    summary:
+      'Why slow-infused botanical oils penetrate deeper than mineral-oil blends for knee stiffness and scalp dryness.',
+    content: [
+      'Mineral oil sits on top of the skin without nourishing follicles or joints. Cold-pressed Unani oils retain natural fatty acids and warming herbal essences.',
+      'Massaging warm Argan & Karishar oil into knees and shoulders for 5 minutes before sleep stimulates local circulation and eases morning stiffness.',
+      'For hair fall, weekly scalp massage with Juniper Hair Relief nourishes dry roots naturally.',
+    ],
+    relatedProductId: 'flash-4',
+  },
+  {
+    id: 'seasonal-immunity',
+    title: 'Building Family Immunity Naturally with Tulsi, Amla & Moringa',
+    readTime: '4 min read',
+    category: 'Immunity & Stamina',
+    summary:
+      'Simple daily Unani habits using Vitamin C-rich Amla, adaptogenic Tulsi, and iron-boosting herbal tonics.',
+    content: [
+      'Seasonal weather changes challenge throat comfort and energy levels across all age groups.',
+      'Combining sun-dried Amla powder with Tulsi extract capsules delivers bioavailable antioxidants and gentle respiratory protection throughout the year.',
+    ],
+    relatedProductId: 'buy-2',
+  },
+];
+
+function PageBreadcrumb({
+  title,
+  onBackHome,
+}: {
+  title: string;
+  onBackHome: () => void;
+}) {
+  return (
+    <div className="bg-white border-b border-gray-200">
+      <div className="max-w-[980px] mx-auto px-4 py-3 flex items-center justify-between gap-3 text-xs">
+        <div className="flex items-center gap-2 text-gray-600">
+          <button
+            onClick={onBackHome}
+            className="inline-flex items-center gap-1.5 font-bold text-[#074d1b] hover:underline cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Back to Home</span>
+          </button>
+          <span className="text-gray-300">/</span>
+          <span className="font-bold text-gray-900">{title}</span>
+        </div>
+        <span className="text-[11px] font-semibold text-[#054223] hidden sm:inline">
+          100% Pure Unani Herbal Care
+        </span>
+      </div>
+    </div>
+  );
+}
+
+export function SitePages({
+  page,
+  orders,
+  user,
+  onLogin,
+  onLogout,
+  onBackHome,
+  onNavigatePage,
+  onOpenCategory,
+  onOpenProduct,
+  onAddToCart,
+  onAddCustomBasket,
+}: {
+  page: SitePageId;
+  orders: PlacedOrder[];
+  user: { name: string; email: string } | null;
+  onLogin: (user: { name: string; email: string }, token: string) => void;
+  onLogout: () => void;
+  onBackHome: () => void;
+  onNavigatePage: (page: SitePageId) => void;
+  onOpenCategory: (categoryName: string) => void;
+  onOpenProduct: (product: Product) => void;
+  onAddToCart: (product: Product) => void;
+  onAddCustomBasket: (basket: BasketDeal, selectedNames: string[], discountedPrice: number) => void;
+}) {
+  // Remedies page state
+  const [remedyFilter, setRemedyFilter] = useState<string>('All');
+  const [remedySort, setRemedySort] = useState<'featured' | 'asc' | 'desc'>('featured');
+
+  // Basket builder page state
+  const [pickedItems, setPickedItems] = useState<string[]>([
+    'Pure Shilajit',
+    'Herbal Capsules',
+    'Majoon e Ajeeb',
+  ]);
+
+  // Consult form state
+  const [consultName, setConsultName] = useState('');
+  const [consultPhone, setConsultPhone] = useState('');
+  const [consultConcern, setConsultConcern] = useState(HEALTH_CATEGORIES[0].name);
+  const [consultNotes, setConsultNotes] = useState('');
+  const [consultDone, setConsultDone] = useState(false);
+
+  // Blog expanded article
+  const [expandedBlogId, setExpandedBlogId] = useState<string | null>(BLOG_ARTICLES[0].id);
+
+  // Track order lookup
+  const [trackInput, setTrackInput] = useState('');
+
+  // Contact form
+  const [contactName, setContactName] = useState('');
+  const [contactEmail, setContactEmail] = useState('');
+  const [contactMsg, setContactMsg] = useState('');
+  const [contactSent, setContactSent] = useState(false);
+
+  // Login / First-run setup page state
+  const [needsSetup, setNeedsSetup] = useState<boolean | null>(null);
+  const [authFullName, setAuthFullName] = useState('');
+  const [authEmail, setAuthEmail] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
+  const [authLoading, setAuthLoading] = useState(false);
+
+  useEffect(() => {
+    if (page !== 'login') return;
+    let active = true;
+    fetch('/api/auth/status')
+      .then((res) => res.json())
+      .then((data: { needsSetup?: boolean }) => {
+        if (active) {
+          setNeedsSetup(Boolean(data.needsSetup));
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setNeedsSetup(false);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [page, user]);
+
+  const filteredRemedies = useMemo(() => {
+    const base =
+      remedyFilter === 'All'
+        ? ALL_PRODUCTS
+        : ALL_PRODUCTS.filter((p) => p.category === remedyFilter);
+    if (remedySort === 'asc') return [...base].sort((a, b) => a.price - b.price);
+    if (remedySort === 'desc') return [...base].sort((a, b) => b.price - a.price);
+    return base;
+  }, [remedyFilter, remedySort]);
+
+  const toggleBasketPick = (name: string) => {
+    if (pickedItems.includes(name)) {
+      setPickedItems(pickedItems.filter((n) => n !== name));
+    } else if (pickedItems.length < 3) {
+      setPickedItems([...pickedItems, name]);
+    } else {
+      setPickedItems([...pickedItems.slice(1), name]);
+    }
+  };
+
+  const customSumOriginal = pickedItems.reduce((acc, name) => {
+    const opt = BASKET_PICK_OPTIONS.find((o) => o.name === name);
+    return acc + (opt ? opt.price : 1499);
+  }, 0);
+  const customDiscounted = Math.round(customSumOriginal * 0.7);
+
+  /* ----------------------------- 1. REMEDIES PAGE ---------------------------- */
+  if (page === 'remedies') {
+    return (
+      <main className="flex-1 bg-[#f7f9f7]">
+        <PageBreadcrumb title="All Herbal Remedies" onBackHome={onBackHome} />
+        <section className="bg-gradient-to-r from-[#043c22] via-[#074d1b] to-[#043c22] text-white py-6">
+          <div className="max-w-[980px] mx-auto px-4 flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <span className="inline-block bg-[#e61610] text-white text-[10px] font-bold px-2.5 py-0.5 rounded-full mb-1.5">
+                HOT FORMULATIONS
+              </span>
+              <h1 className="font-display font-extrabold text-2xl sm:text-3xl">
+                Complete Unani Herbal Remedies Catalog
+              </h1>
+              <p className="text-xs sm:text-sm text-green-100 mt-1">
+                Browse every pure herbal resin, powder, capsule, syrup, and oil prepared at Karar Matab.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 bg-white/10 rounded-lg px-3 py-2 text-xs">
+              <SlidersHorizontal className="w-4 h-4 text-[#facc15]" />
+              <select
+                value={remedySort}
+                onChange={(e) => setRemedySort(e.target.value as 'featured' | 'asc' | 'desc')}
+                className="bg-transparent text-white font-semibold focus:outline-none cursor-pointer"
+              >
+                <option value="featured" className="text-gray-900">Sort: Featured</option>
+                <option value="asc" className="text-gray-900">Price: Low to High</option>
+                <option value="desc" className="text-gray-900">Price: High to Low</option>
+              </select>
+            </div>
+          </div>
+        </section>
+
+        <section className="bg-[#fef4d0] border-b border-amber-200/70 py-3">
+          <div className="max-w-[980px] mx-auto px-4 flex flex-wrap items-center gap-2">
+            {['All', ...HEALTH_CATEGORIES.map((c) => c.name)].map((cat) => (
+              <button
+                key={cat}
+                onClick={() => setRemedyFilter(cat)}
+                className={`text-xs font-bold px-3 py-1.5 rounded-md transition-colors cursor-pointer ${
+                  remedyFilter === cat
+                    ? 'bg-[#074d1b] text-white'
+                    : 'bg-white text-gray-800 border border-amber-200 hover:border-[#074d1b]'
+                }`}
+              >
+                {cat}
+              </button>
+            ))}
+          </div>
+        </section>
+
+        <section className="py-7">
+          <div className="max-w-[980px] mx-auto px-4 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
+            {filteredRemedies.map((product) => (
+              <div
+                key={`rem-${product.id}`}
+                className="relative bg-white rounded-xl border border-gray-200 hover:border-[#074d1b] p-3.5 pt-7 flex flex-col justify-between shadow-xs transition-all hover:-translate-y-0.5 hover:shadow-md"
+              >
+                {product.badge && (
+                  <span className="absolute top-2.5 left-2.5 bg-[#e61610] text-white text-[9px] font-bold px-2.5 py-0.5 rounded-full leading-none">
+                    {product.badge}
+                  </span>
+                )}
+                <button onClick={() => onOpenProduct(product)} className="text-center cursor-pointer">
+                  <div className="h-28 flex items-center justify-center bg-[#fafafa] rounded-lg p-2 mb-2.5 border border-gray-100">
+                    <img src={product.image} alt={product.name} className="max-h-24 object-contain" />
+                  </div>
+                  <p className="text-[10.5px] font-semibold text-[#074d1b]">{product.category}</p>
+                  <h2 className="text-sm font-bold text-gray-900 mt-0.5 leading-snug">{product.name}</h2>
+                  {product.subtitle && <p className="text-xs text-gray-500">{product.subtitle}</p>}
+                </button>
+                <div className="mt-3 pt-2.5 border-t border-gray-100">
+                  <div className="flex items-baseline justify-center gap-2 mb-2 tabular-nums">
+                    {product.originalPrice && (
+                      <span className="text-xs text-gray-400 line-through">
+                        Rs. {product.originalPrice.toLocaleString()}
+                      </span>
+                    )}
+                    <span className="text-base font-extrabold text-[#054223]">
+                      PKR {product.price.toLocaleString()}
+                    </span>
+                  </div>
+                  <button
+                    onClick={() => onAddToCart(product)}
+                    className="w-full bg-[#074d1b] hover:bg-[#053b14] text-white text-xs font-bold py-2 rounded-md flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <ShoppingCart className="w-3.5 h-3.5" />
+                    <span>Add to Cart</span>
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      </main>
+    );
+  }
+
+  /* ------------------------------ 2. DEALS PAGE ------------------------------ */
+  if (page === 'deals') {
+    return (
+      <main className="flex-1 bg-[#fdf4d1]">
+        <PageBreadcrumb title="Combo & Super Deals (Save Up to 50%)" onBackHome={onBackHome} />
+        <section className="bg-gradient-to-r from-[#043c22] via-[#074d1b] to-[#043c22] text-white py-6">
+          <div className="max-w-[980px] mx-auto px-4 flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <span className="inline-block bg-[#facc15] text-[#142611] text-[10px] font-extrabold px-2.5 py-0.5 rounded-full mb-1.5">
+                SAVE 30% TO 50%
+              </span>
+              <h1 className="font-display font-extrabold text-2xl sm:text-3xl">
+                Karar Matab Combo Deals &amp; Flash Offers
+              </h1>
+              <p className="text-xs sm:text-sm text-green-100 mt-1">
+                Bundle packs, super savings, and limited-time flash offers with Free Delivery over Rs. 2,000.
+              </p>
+            </div>
+            <button
+              onClick={() => onNavigatePage('baskets')}
+              className="bg-[#dcb555] hover:bg-[#e5bf60] text-[#1c2312] font-bold text-xs px-4 py-2.5 rounded-md cursor-pointer"
+            >
+              Build Your Custom 3-Piece Basket →
+            </button>
+          </div>
+        </section>
+
+        <section className="py-6">
+          <div className="max-w-[980px] mx-auto px-4 space-y-6">
+            <div>
+              <div className="flex items-center justify-between mb-3">
+                <h2 className="font-display font-extrabold text-lg text-gray-900">
+                  Bundle Deals (Save Rs. 1,000+)
+                </h2>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {BUNDLE_DEALS.map((bundle) => (
+                  <div key={bundle.id} className="bg-white rounded-xl border border-amber-200 p-4 flex flex-col justify-between shadow-xs">
+                    <button onClick={() => onOpenProduct(bundle)} className="text-left cursor-pointer">
+                      <div className="h-32 bg-[#fafafa] rounded-lg border border-gray-100 flex items-center justify-center p-2 mb-3">
+                        <img src={bundle.image} alt={bundle.name} className="max-h-28 object-contain" />
+                      </div>
+                      <div className="flex items-center gap-1 text-xs mb-1">
+                        {[...Array(5)].map((_, i) => (
+                          <Star key={i} className="w-3.5 h-3.5 fill-[#f59e0b] text-[#f59e0b]" />
+                        ))}
+                        <span className="text-gray-600 ml-1 tabular-nums">({bundle.rating?.toFixed(1)})</span>
+                      </div>
+                      <h3 className="font-bold text-sm text-gray-900">{bundle.name}</h3>
+                      <p className="text-xs text-gray-600 mt-1">{bundle.description}</p>
+                    </button>
+                    <div className="mt-3 pt-3 border-t border-gray-100 flex items-center justify-between">
+                      <div className="tabular-nums">
+                        {bundle.originalPrice && (
+                          <span className="text-xs text-gray-400 line-through mr-1.5">
+                            Rs. {bundle.originalPrice.toLocaleString()}
+                          </span>
+                        )}
+                        <span className="font-extrabold text-base text-[#054223]">
+                          PKR {bundle.price.toLocaleString()}
+                        </span>
+                      </div>
+                      <button
+                        onClick={() => onAddToCart(bundle)}
+                        className="bg-[#074d1b] hover:bg-[#053b14] text-white text-xs font-bold px-3.5 py-2 rounded-md cursor-pointer"
+                      >
+                        Add Bundle
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <h2 className="font-display font-extrabold text-lg text-gray-900 mb-3">
+                Super Deals &amp; Flash Offers
+              </h2>
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+                {[...SUPER_DEALS, ...FLASH_OFFER_PRODUCTS].map((deal) => (
+                  <div
+                    key={`deal-${deal.id}`}
+                    className="relative bg-white rounded-xl border border-amber-200 p-3 pt-6 flex flex-col justify-between text-center shadow-xs"
+                  >
+                    <span className="absolute top-2 left-2 bg-[#e61610] text-white text-[9px] font-bold px-2 py-0.5 rounded-full">
+                      {deal.badge || 'OFFER'}
+                    </span>
+                    <button onClick={() => onOpenProduct(deal)} className="cursor-pointer">
+                      <img src={deal.image} alt={deal.name} className="h-20 object-contain mx-auto mb-2" />
+                      <h3 className="text-xs font-bold text-gray-900 leading-tight">{deal.name}</h3>
+                      {deal.subtitle && <p className="text-[11px] text-gray-500">{deal.subtitle}</p>}
+                    </button>
+                    <div className="mt-2">
+                      <p className="text-xs tabular-nums mb-2">
+                        {deal.originalPrice && (
+                          <span className="text-gray-400 line-through mr-1">
+                            Rs. {deal.originalPrice.toLocaleString()}
+                          </span>
+                        )}
+                        <strong className="text-[#054223]">PKR {deal.price.toLocaleString()}</strong>
+                      </p>
+                      <button
+                        onClick={() => onAddToCart(deal)}
+                        className="w-full bg-[#074d1b] hover:bg-[#053b14] text-white text-xs font-bold py-1.5 rounded-md cursor-pointer"
+                      >
+                        Add to Cart
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    );
+  }
+
+  /* --------------------------- 3. CUSTOM BASKETS PAGE ------------------------ */
+  if (page === 'baskets') {
+    return (
+      <main className="flex-1 bg-[#e5f5df]">
+        <PageBreadcrumb title="Custom Herbal Baskets (Pick Any 3 & Save 30%)" onBackHome={onBackHome} />
+        <section className="bg-gradient-to-r from-[#043c22] via-[#074d1b] to-[#043c22] text-white py-6">
+          <div className="max-w-[980px] mx-auto px-4">
+            <span className="inline-block bg-[#dcb555] text-[#1c2312] text-[10px] font-extrabold px-2.5 py-0.5 rounded-full mb-1.5">
+              BUILD YOURS · SAVE 30%
+            </span>
+            <h1 className="font-display font-extrabold text-2xl sm:text-3xl">
+              Build Your Custom 3-Piece Herbal Basket
+            </h1>
+            <p className="text-xs sm:text-sm text-green-100 mt-1">
+              Select any 3 pure Unani products below to unlock an instant 30% discount, or add a ready-made care basket.
+            </p>
+          </div>
+        </section>
+
+        <section className="py-6">
+          <div className="max-w-[980px] mx-auto px-4 space-y-6">
+            {/* Interactive 3-Item Picker */}
+            <div className="bg-white rounded-2xl border border-[#b5dcb0] p-5 shadow-xs">
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                <div>
+                  <h2 className="font-display font-extrabold text-base text-[#054223]">
+                    Step 1: Pick Any 3 Herbal Items ({pickedItems.length}/3 Selected)
+                  </h2>
+                  <p className="text-xs text-gray-600">
+                    Currently selected: <strong>{pickedItems.join(' + ') || 'None'}</strong>
+                  </p>
+                </div>
+                <div className="flex items-center gap-3">
+                  <div className="text-right tabular-nums">
+                    <p className="text-[11px] text-gray-400 line-through">
+                      Rs. {customSumOriginal.toLocaleString()}
+                    </p>
+                    <p className="text-base font-extrabold text-[#054223]">
+                      PKR {customDiscounted.toLocaleString()}{' '}
+                      <span className="text-xs text-[#e61610]">(30% OFF)</span>
+                    </p>
+                  </div>
+                  <button
+                    disabled={pickedItems.length !== 3}
+                    onClick={() =>
+                      onAddCustomBasket(
+                        CUSTOM_BASKETS[0],
+                        pickedItems,
+                        customDiscounted
+                      )
+                    }
+                    className="bg-[#074d1b] hover:bg-[#053b14] disabled:opacity-40 text-white text-xs font-bold px-4 py-2.5 rounded-md cursor-pointer"
+                  >
+                    Add Custom Basket to Cart
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                {BASKET_PICK_OPTIONS.map((opt) => {
+                  const active = pickedItems.includes(opt.name);
+                  return (
+                    <button
+                      key={opt.id}
+                      onClick={() => toggleBasketPick(opt.name)}
+                      className={`p-3 rounded-xl border text-center flex flex-col items-center transition-all cursor-pointer ${
+                        active
+                          ? 'bg-[#e9f8e6] border-[#074d1b] ring-2 ring-[#074d1b]/30'
+                          : 'bg-white border-gray-200 hover:border-[#074d1b]'
+                      }`}
+                    >
+                      <img src={opt.image} alt={opt.name} className="h-14 object-contain mb-2" />
+                      <span className="text-xs font-bold text-gray-900">{opt.name}</span>
+                      <span className="text-[11px] text-gray-500 tabular-nums">
+                        PKR {opt.price.toLocaleString()}
+                      </span>
+                      <span
+                        className={`mt-1.5 text-[10px] font-bold px-2.5 py-0.5 rounded-full ${
+                          active ? 'bg-[#074d1b] text-white' : 'bg-gray-100 text-gray-700'
+                        }`}
+                      >
+                        {active ? 'Selected ✓' : 'Select'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Ready-made Preset Baskets */}
+            <div>
+              <h2 className="font-display font-extrabold text-base text-[#054223] mb-3">
+                Or Choose a Pre-Curated 3-Piece Basket
+              </h2>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {CUSTOM_BASKETS.map((basket) => (
+                  <div
+                    key={basket.id}
+                    className="bg-[#fbf5e0] rounded-xl border border-[#b5dcb0] p-4 flex flex-col items-center text-center"
+                  >
+                    <img src={basket.image} alt={basket.name} className="h-20 object-contain mb-2" />
+                    <h3 className="font-bold text-sm text-gray-900">{basket.name}</h3>
+                    <p className="text-xs text-gray-600 mt-1">{basket.description}</p>
+                    <p className="text-base font-extrabold text-[#054223] my-2 tabular-nums">
+                      Rs. {basket.price.toLocaleString()}
+                    </p>
+                    <button
+                      onClick={() =>
+                        onAddCustomBasket(basket, basket.defaultItems, basket.price)
+                      }
+                      className="w-full bg-[#074d1b] hover:bg-[#053b14] text-white text-xs font-bold py-2 rounded-md cursor-pointer"
+                    >
+                      Add This Basket to Cart
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    );
+  }
+
+  /* --------------------------- 4. HAKEEM CONSULT PAGE ------------------------ */
+  if (page === 'consult') {
+    return (
+      <main className="flex-1 bg-[#f7f9f7]">
+        <PageBreadcrumb title="Free Hakeem Consultation" onBackHome={onBackHome} />
+        <section className="bg-gradient-to-r from-[#043c22] via-[#074d1b] to-[#043c22] text-white py-7">
+          <div className="max-w-[980px] mx-auto px-4">
+            <span className="inline-block bg-[#a3cf62] text-[#0b2e13] text-[10px] font-extrabold px-2.5 py-0.5 rounded-full mb-1.5">
+              100% FREE CONSULTATION
+            </span>
+            <h1 className="font-display font-extrabold text-2xl sm:text-3xl">
+              Speak With a Senior Karar Matab Hakeem
+            </h1>
+            <p className="text-xs sm:text-sm text-green-100 mt-1">
+              Get personalized Unani Mizaj assessment, herbal dosage guidance, and custom remedy plans.
+            </p>
+          </div>
+        </section>
+
+        <section className="py-7">
+          <div className="max-w-[980px] mx-auto px-4 grid md:grid-cols-2 gap-6 items-start">
+            <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-xs">
+              {consultDone ? (
+                <div className="text-center py-6 space-y-3">
+                  <CheckCircle2 className="w-12 h-12 text-[#19b34a] mx-auto" />
+                  <h2 className="font-bold text-lg text-gray-900">Consultation Booked!</h2>
+                  <p className="text-sm text-gray-600">
+                    Thank you, <strong>{consultName}</strong>. Our Hakeem desk will reach out on{' '}
+                    <strong>{consultPhone}</strong> for <strong>{consultConcern}</strong> within 2 hours.
+                  </p>
+                  <button
+                    onClick={() => {
+                      setConsultDone(false);
+                      setConsultName('');
+                      setConsultPhone('');
+                      setConsultNotes('');
+                    }}
+                    className="px-5 py-2 rounded-lg bg-[#074d1b] text-white text-xs font-bold cursor-pointer"
+                  >
+                    Book Another Consultation
+                  </button>
+                </div>
+              ) : (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!consultName.trim() || !consultPhone.trim()) return;
+                    setConsultDone(true);
+                  }}
+                  className="space-y-4"
+                >
+                  <h2 className="font-display font-extrabold text-lg text-[#054223]">
+                    Book Your Free Unani Remedy Session
+                  </h2>
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-700 mb-1">Full Name</label>
+                    <input
+                      required
+                      value={consultName}
+                      onChange={(e) => setConsultName(e.target.value)}
+                      placeholder="Enter your name"
+                      className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:border-[#074d1b]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-700 mb-1">WhatsApp / Mobile Number</label>
+                    <input
+                      required
+                      value={consultPhone}
+                      onChange={(e) => setConsultPhone(e.target.value)}
+                      placeholder="03XX-XXXXXXX"
+                      className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:border-[#074d1b]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-700 mb-1">Health Concern</label>
+                    <select
+                      value={consultConcern}
+                      onChange={(e) => setConsultConcern(e.target.value)}
+                      className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:border-[#074d1b]"
+                    >
+                      {HEALTH_CATEGORIES.map((c) => (
+                        <option key={c.id} value={c.name}>{c.name}</option>
+                      ))}
+                      <option value="Women Care">Women Care</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-700 mb-1">Symptoms &amp; Duration</label>
+                    <textarea
+                      rows={3}
+                      value={consultNotes}
+                      onChange={(e) => setConsultNotes(e.target.value)}
+                      placeholder="Describe your symptoms or questions..."
+                      className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:border-[#074d1b]"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className="w-full py-2.5 rounded-lg bg-[#074d1b] hover:bg-[#053b14] text-white font-bold text-sm cursor-pointer"
+                  >
+                    Submit Free Consultation Request
+                  </button>
+                </form>
+              )}
+            </div>
+
+            <div className="space-y-4">
+              <div className="bg-[#fef4d0] border border-amber-200 rounded-2xl p-5 space-y-3">
+                <h3 className="font-display font-bold text-base text-[#054223] flex items-center gap-2">
+                  <Sparkles className="w-5 h-5 text-[#074d1b]" />
+                  <span>Why Consult Karar Matab Hakims?</span>
+                </h3>
+                <ul className="space-y-2 text-xs text-gray-800">
+                  <li className="flex items-start gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-[#19b34a] shrink-0 mt-0.5" />
+                    <span>Tailored to your body temperament (Mizaj) rather than one-size-fits-all pills.</span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-[#19b34a] shrink-0 mt-0.5" />
+                    <span>Clear morning/evening dosage instructions and dietary Parhez chart.</span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-[#19b34a] shrink-0 mt-0.5" />
+                    <span>Zero consultation fee — pay only for remedies if you choose to order.</span>
+                  </li>
+                </ul>
+              </div>
+
+              <div className="bg-[#043c22] text-white rounded-2xl p-5 flex items-center justify-between gap-4">
+                <div>
+                  <p className="font-bold text-sm">Prefer instant WhatsApp chat?</p>
+                  <p className="text-xs text-green-200 mt-0.5">24/7 Matab Support Desk</p>
+                </div>
+                <a
+                  href={buildWhatsAppOrderUrl('Assalam-o-Alaikum Hakeem Sahib! I would like a free Unani consultation.')}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="bg-[#1db344] hover:bg-[#189b39] text-white text-xs font-bold px-4 py-2.5 rounded-md inline-flex items-center gap-1.5 shrink-0"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  <span>Chat Now</span>
+                </a>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    );
+  }
+
+  /* -------------------------------- 5. BLOG PAGE ----------------------------- */
+  if (page === 'blog') {
+    return (
+      <main className="flex-1 bg-[#f7f9f7]">
+        <PageBreadcrumb title="Unani Hikmat Wellness Blog" onBackHome={onBackHome} />
+        <section className="bg-gradient-to-r from-[#043c22] via-[#074d1b] to-[#043c22] text-white py-6">
+          <div className="max-w-[980px] mx-auto px-4">
+            <h1 className="font-display font-extrabold text-2xl sm:text-3xl">
+              Karar Matab Hikmat &amp; Herbal Journal
+            </h1>
+            <p className="text-xs sm:text-sm text-green-100 mt-1">
+              Practical guides on Unani herbs, daily nutrition, joint comfort, and natural family immunity.
+            </p>
+          </div>
+        </section>
+
+        <section className="py-7">
+          <div className="max-w-[980px] mx-auto px-4 grid md:grid-cols-2 gap-5">
+            {BLOG_ARTICLES.map((post) => {
+              const related = ALL_PRODUCTS.find((p) => p.id === post.relatedProductId);
+              const isExpanded = expandedBlogId === post.id;
+              return (
+                <article
+                  key={post.id}
+                  className="bg-white rounded-2xl border border-gray-200 p-5 flex flex-col justify-between shadow-xs"
+                >
+                  <div>
+                    <div className="flex items-center gap-2 text-xs text-gray-500 mb-2">
+                      <button
+                        onClick={() => onOpenCategory(post.category)}
+                        className="font-bold text-[#074d1b] hover:underline cursor-pointer"
+                      >
+                        {post.category}
+                      </button>
+                      <span>·</span>
+                      <span className="inline-flex items-center gap-1">
+                        <Clock className="w-3.5 h-3.5" />
+                        {post.readTime}
+                      </span>
+                    </div>
+                    <h2 className="font-display font-extrabold text-base text-gray-900 leading-snug">
+                      {post.title}
+                    </h2>
+                    <p className="text-xs text-gray-600 mt-2 leading-relaxed">{post.summary}</p>
+
+                    {isExpanded && (
+                      <div className="mt-3 pt-3 border-t border-gray-100 space-y-2 text-xs text-gray-700 leading-relaxed">
+                        {post.content.map((para, idx) => (
+                          <p key={idx}>{para}</p>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="mt-4 pt-3 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2">
+                    <button
+                      onClick={() => setExpandedBlogId(isExpanded ? null : post.id)}
+                      className="text-xs font-bold text-[#074d1b] hover:underline cursor-pointer"
+                    >
+                      {isExpanded ? 'Show Less' : 'Read Full Article →'}
+                    </button>
+                    {related && (
+                      <button
+                        onClick={() => onOpenProduct(related)}
+                        className="text-xs font-semibold bg-[#eef8eb] text-[#054223] px-3 py-1 rounded-md hover:bg-[#d8f1d2] cursor-pointer"
+                      >
+                        Shop {related.name}
+                      </button>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      </main>
+    );
+  }
+
+  /* ------------------------------ 6. TRACK ORDER PAGE ------------------------ */
+  if (page === 'track') {
+    const matched =
+      orders.find((o) => o.orderId.toLowerCase() === trackInput.trim().toLowerCase()) ||
+      (trackInput.trim() === '' && orders.length > 0 ? orders[0] : null);
+
+    return (
+      <main className="flex-1 bg-[#f7f9f7]">
+        <PageBreadcrumb title="Track Your Order" onBackHome={onBackHome} />
+        <section className="py-8">
+          <div className="max-w-[720px] mx-auto px-4 space-y-5">
+            <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-xs">
+              <h1 className="font-display font-extrabold text-xl text-[#054223] mb-1">
+                Track Your Karar Matab Order
+              </h1>
+              <p className="text-xs text-gray-600 mb-4">
+                Enter your Order ID (e.g. KM-2026-XXXX) to check packing and Cash on Delivery dispatch status.
+              </p>
+              <div className="flex gap-2">
+                <input
+                  value={trackInput}
+                  onChange={(e) => setTrackInput(e.target.value)}
+                  placeholder="Enter your Order ID..."
+                  className="flex-1 px-3.5 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:border-[#074d1b]"
+                />
+                <button
+                  onClick={() => onNavigatePage('remedies')}
+                  className="bg-[#074d1b] text-white text-xs font-bold px-4 py-2 rounded-lg cursor-pointer"
+                >
+                  Shop More
+                </button>
+              </div>
+
+              {matched ? (
+                <div className="mt-5 p-4 rounded-xl bg-[#f3fbf1] border border-[#c7e8bd] space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-sm text-[#054223] flex items-center gap-1.5">
+                      <PackageCheck className="w-4 h-4" />
+                      {matched.orderId}
+                    </span>
+                    <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-[#074d1b] text-white">
+                      {matched.status}
+                    </span>
+                  </div>
+                  <p className="text-xs text-gray-700">
+                    <strong>Customer:</strong> {matched.customerName} ({matched.phone}) · {matched.city}
+                  </p>
+                  <p className="text-xs text-gray-700">
+                    <strong>Address:</strong> {matched.address}
+                  </p>
+                  <p className="text-sm font-extrabold text-[#054223] tabular-nums">
+                    Total Payable (Cash on Delivery): PKR {matched.total.toLocaleString()}
+                  </p>
+                </div>
+              ) : (
+                <div className="mt-5 p-4 rounded-xl bg-[#fef4d0]/70 border border-amber-200 text-xs text-gray-700">
+                  No orders found matching that ID yet. Place an order through your shopping basket to generate a live tracking number!
+                </div>
+              )}
+            </div>
+          </div>
+        </section>
+      </main>
+    );
+  }
+
+  /* ---------------------------- 7. ABOUT / CONTACT PAGE ---------------------- */
+  if (page === 'about' || page === 'contact') {
+    return (
+      <main className="flex-1 bg-[#f7f9f7]">
+        <PageBreadcrumb
+          title={page === 'about' ? 'About Karar Matab' : 'Contact Karar Matab'}
+          onBackHome={onBackHome}
+        />
+        <section className="bg-gradient-to-r from-[#043c22] via-[#074d1b] to-[#043c22] text-white py-7">
+          <div className="max-w-[980px] mx-auto px-4">
+            <h1 className="font-display font-extrabold text-2xl sm:text-3xl">
+              {page === 'about'
+                ? '100% Pure Unani Herbal Care — The Karar Matab Heritage'
+                : 'Contact Karar Matab Customer Support'}
+            </h1>
+            <p className="text-xs sm:text-sm text-green-100 mt-1">
+              Authentic Unani formulations prepared in clean small batches with nationwide Cash on Delivery.
+            </p>
+          </div>
+        </section>
+
+        <section className="py-7">
+          <div className="max-w-[980px] mx-auto px-4 grid md:grid-cols-2 gap-6">
+            <div className="bg-white rounded-2xl border border-gray-200 p-6 space-y-4 shadow-xs">
+              <div className="flex items-center gap-2.5">
+                <Leaf className="w-6 h-6 text-[#074d1b]" />
+                <h2 className="font-display font-extrabold text-lg text-gray-900">
+                  Our Purity &amp; Quality Promise
+                </h2>
+              </div>
+              <p className="text-xs sm:text-sm text-gray-700 leading-relaxed">
+                Karar Matab brings together classical Unani Hikmat manuscripts and hygienic preparation standards. Every jar of Majoon, Shilajit, raw herbal powder, and cold-pressed oil is sourced directly from trusted botanical growers across Pakistan and the Himalayas.
+              </p>
+              <div className="grid grid-cols-2 gap-3 pt-2">
+                <div className="p-3 rounded-xl bg-[#eef8eb] text-center">
+                  <p className="text-lg font-extrabold text-[#054223]">100%</p>
+                  <p className="text-[11px] text-gray-700">Pure Herbal Care</p>
+                </div>
+                <div className="p-3 rounded-xl bg-[#fef4d0] text-center">
+                  <p className="text-lg font-extrabold text-[#054223]">250+</p>
+                  <p className="text-[11px] text-gray-700">Happy Families</p>
+                </div>
+              </div>
+              <div className="space-y-2 text-xs text-gray-700 pt-2 border-t border-gray-100">
+                <p className="flex items-center gap-2"><Phone className="w-4 h-4 text-[#074d1b]" /> WhatsApp Desk: +92 300 1234567 (24/7)</p>
+                <p className="flex items-center gap-2"><Mail className="w-4 h-4 text-[#074d1b]" /> Email: care@kararmatab.pk</p>
+                <p className="flex items-center gap-2"><MapPin className="w-4 h-4 text-[#074d1b]" /> Dispensary: Lahore, Pakistan — Nationwide Delivery</p>
+              </div>
+            </div>
+
+            <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-xs">
+              {contactSent ? (
+                <div className="text-center py-8 space-y-3">
+                  <CheckCircle2 className="w-12 h-12 text-[#19b34a] mx-auto" />
+                  <h3 className="font-bold text-base text-gray-900">Message Received!</h3>
+                  <p className="text-xs text-gray-600">
+                    Our Karar Matab support team will reply to {contactEmail} shortly.
+                  </p>
+                  <button
+                    onClick={() => {
+                      setContactSent(false);
+                      setContactName('');
+                      setContactEmail('');
+                      setContactMsg('');
+                    }}
+                    className="px-4 py-2 bg-[#074d1b] text-white text-xs font-bold rounded-md cursor-pointer"
+                  >
+                    Send Another Message
+                  </button>
+                </div>
+              ) : (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!contactName.trim() || !contactEmail.trim() || !contactMsg.trim()) return;
+                    setContactSent(true);
+                  }}
+                  className="space-y-3.5"
+                >
+                  <h2 className="font-display font-extrabold text-lg text-[#054223]">
+                    Send Us a Message
+                  </h2>
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-700 mb-1">Your Name</label>
+                    <input
+                      required
+                      value={contactName}
+                      onChange={(e) => setContactName(e.target.value)}
+                      placeholder="Full name"
+                      className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:border-[#074d1b]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-700 mb-1">Email or Phone</label>
+                    <input
+                      required
+                      value={contactEmail}
+                      onChange={(e) => setContactEmail(e.target.value)}
+                      placeholder="you@example.com or 03XX-XXXXXXX"
+                      className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:border-[#074d1b]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-700 mb-1">Message</label>
+                    <textarea
+                      required
+                      rows={3}
+                      value={contactMsg}
+                      onChange={(e) => setContactMsg(e.target.value)}
+                      placeholder="How can Karar Matab assist you?"
+                      className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:border-[#074d1b]"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className="w-full py-2.5 rounded-lg bg-[#074d1b] hover:bg-[#053b14] text-white font-bold text-sm cursor-pointer"
+                  >
+                    Send Message
+                  </button>
+                </form>
+              )}
+            </div>
+          </div>
+
+          {/* Upcoming Formulations Preview */}
+          <div className="max-w-[980px] mx-auto px-4 mt-6">
+            <div className="bg-[#fef4d0] border border-amber-200 rounded-2xl p-5">
+              <h3 className="font-display font-bold text-sm text-[#054223] mb-3">
+                Upcoming Karar Matab Formulations
+              </h3>
+              <div className="grid sm:grid-cols-3 gap-3">
+                {UPCOMING_FORMULATIONS.map((u) => (
+                  <div key={u.id} className="bg-white rounded-xl p-3 flex items-center gap-3 border border-amber-200/70">
+                    <img src={u.image} alt={u.name} className="w-12 h-12 object-contain shrink-0" />
+                    <div>
+                      <p className="text-xs font-bold text-gray-900">{u.name}</p>
+                      <p className="text-[11px] text-gray-600 mt-0.5">{u.releaseNote}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    );
+  }
+
+  /* --------------------------- 7B. LOGIN / ACCOUNT PAGE ---------------------- */
+  if (page === 'login') {
+    const handleAuthSubmit = async (e: React.FormEvent) => {
+      e.preventDefault();
+      setAuthError(null);
+      setAuthNotice(null);
+      const emailNormalized = authEmail.trim().toLowerCase();
+      if (!emailNormalized || !authPassword) {
+        setAuthError('Please enter your email address and password.');
+        return;
+      }
+
+      setAuthLoading(true);
+      try {
+        const endpoint = needsSetup ? '/api/auth/setup' : '/api/auth/login';
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            name: authFullName.trim(),
+            email: emailNormalized,
+            password: authPassword,
+          }),
+        });
+        const data = (await res.json()) as {
+          error?: string;
+          token?: string;
+          user?: { name: string; email: string };
+        };
+
+        if (!res.ok || !data.token || !data.user) {
+          if (res.status === 409) {
+            setNeedsSetup(true);
+          } else if (res.status === 403) {
+            setNeedsSetup(false);
+          }
+          setAuthError(data.error || 'Invalid email or password.');
+          return;
+        }
+
+        // Sync authorized user with Supabase Auth & public.profiles table
+        if (supabase) {
+          try {
+            let supaUserId: string | null = null;
+            const signInRes = await supabase.auth.signInWithPassword({
+              email: emailNormalized,
+              password: authPassword,
+            });
+            if (signInRes.data.user) {
+              supaUserId = signInRes.data.user.id;
+            } else {
+              const signUpRes = await supabase.auth.signUp({
+                email: emailNormalized,
+                password: authPassword,
+                options: {
+                  data: {
+                    full_name: data.user.name,
+                  },
+                },
+              });
+              if (signUpRes.data.user) {
+                supaUserId = signUpRes.data.user.id;
+              }
+            }
+            if (supaUserId) {
+              await supabase.from('profiles').upsert({
+                id: supaUserId,
+                full_name: data.user.name,
+                email: emailNormalized,
+              });
+            }
+          } catch {
+            // Keep login successful even if Supabase rate-limits or email confirmation is pending
+          }
+        }
+
+        setNeedsSetup(false);
+        setAuthPassword('');
+        onLogin(data.user, data.token);
+      } catch {
+        setAuthError('Unable to reach authentication server. Please try again.');
+      } finally {
+        setAuthLoading(false);
+      }
+    };
+
+    return (
+      <main className="flex-1 bg-[#f7f9f7]">
+        <PageBreadcrumb title={user ? 'My Account' : 'Authorized Login'} onBackHome={onBackHome} />
+        <section className="bg-gradient-to-r from-[#043c22] via-[#074d1b] to-[#043c22] text-white py-6">
+          <div className="max-w-[980px] mx-auto px-4">
+            <span className="inline-block bg-[#facc15] text-[#142611] text-[10px] font-extrabold px-2.5 py-0.5 rounded-full mb-1.5">
+              KARAR MATAB PROTECTED ACCESS
+            </span>
+            <h1 className="font-display font-extrabold text-2xl sm:text-3xl">
+              {user
+                ? `Welcome Back, ${user.name}`
+                : needsSetup
+                ? 'Initial Account Setup'
+                : 'Sign In to Karar Matab'}
+            </h1>
+            <p className="text-xs sm:text-sm text-green-100 mt-1">
+              {user
+                ? 'Manage your herbal orders, Cash on Delivery checkout, and Hakeem consultations.'
+                : needsSetup
+                ? 'Claim the single authorized email and password for this store.'
+                : 'Restricted login — only the authorized account email and password can sign in.'}
+            </p>
+          </div>
+        </section>
+
+        <section className="py-8">
+          <div className="max-w-[920px] mx-auto px-4 grid md:grid-cols-5 gap-6 items-start">
+            <div className="md:col-span-3 bg-white rounded-2xl border border-gray-200 p-6 shadow-xs">
+              {user ? (
+                <div className="space-y-5">
+                  <div className="flex items-center justify-between gap-4 pb-4 border-b border-gray-100">
+                    <div className="flex items-center gap-3">
+                      <div className="w-12 h-12 rounded-full bg-[#e3f7df] text-[#074d1b] flex items-center justify-center shrink-0">
+                        <UserCheck className="w-6 h-6" />
+                      </div>
+                      <div>
+                        <h2 className="font-display font-extrabold text-lg text-gray-900">{user.name}</h2>
+                        <p className="text-xs text-gray-500">{user.email}</p>
+                      </div>
+                    </div>
+                    <button
+                      onClick={onLogout}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-red-200 text-red-600 hover:bg-red-50 text-xs font-bold cursor-pointer"
+                    >
+                      <LogOut className="w-3.5 h-3.5" />
+                      <span>Sign Out</span>
+                    </button>
+                  </div>
+
+                  <div>
+                    <h3 className="font-display font-bold text-sm text-[#054223] mb-2.5">
+                      Recent Cash on Delivery Orders ({orders.length})
+                    </h3>
+                    {orders.length === 0 ? (
+                      <div className="p-4 rounded-xl bg-[#f7f9f7] border border-gray-200 text-xs text-gray-600 flex items-center justify-between gap-3">
+                        <span>You have not placed an order yet.</span>
+                        <button
+                          onClick={() => onNavigatePage('remedies')}
+                          className="bg-[#074d1b] text-white font-bold px-3.5 py-1.5 rounded-md cursor-pointer"
+                        >
+                          Shop Remedies
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="space-y-2.5">
+                        {orders.slice(0, 4).map((ord) => (
+                          <div
+                            key={ord.orderId}
+                            className="p-3.5 rounded-xl bg-[#f3fbf1] border border-[#c7e8bd] flex items-center justify-between text-xs"
+                          >
+                            <div>
+                              <p className="font-bold text-[#054223]">{ord.orderId}</p>
+                              <p className="text-gray-600">{ord.city} · {ord.items.length} item(s)</p>
+                            </div>
+                            <div className="text-right tabular-nums">
+                              <p className="font-extrabold text-gray-900">PKR {ord.total.toLocaleString()}</p>
+                              <span className="inline-block text-[10px] font-bold text-[#074d1b]">{ord.status}</span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <div className="mb-5">
+                    <h2 className="font-display font-extrabold text-lg text-[#054223]">
+                      {needsSetup ? 'Set Authorized Email & Password' : 'Authorized Account Login'}
+                    </h2>
+                    <p className="text-xs text-gray-600 mt-0.5">
+                      {needsSetup
+                        ? 'Enter the email and password to lock this store login. Once saved, no other email can sign in.'
+                        : 'Enter your authorized email and password to sign in.'}
+                    </p>
+                  </div>
+
+                  {authError && (
+                    <div className="mb-4 p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 font-medium">
+                      {authError}
+                    </div>
+                  )}
+
+                  {authNotice && (
+                    <div className="mb-4 p-3 rounded-lg bg-[#eef8eb] border border-[#b5dcb0] text-xs text-[#054223] font-medium">
+                      {authNotice}
+                    </div>
+                  )}
+
+                  <form onSubmit={handleAuthSubmit} className="space-y-3.5">
+                    {needsSetup && (
+                      <div>
+                        <label className="block text-xs font-semibold text-gray-700 mb-1">Full Name (Optional)</label>
+                        <input
+                          value={authFullName}
+                          onChange={(e) => setAuthFullName(e.target.value)}
+                          placeholder="Account owner name"
+                          className="w-full px-3.5 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:border-[#074d1b]"
+                        />
+                      </div>
+                    )}
+
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-700 mb-1">Email Address</label>
+                      <input
+                        type="email"
+                        required
+                        value={authEmail}
+                        onChange={(e) => setAuthEmail(e.target.value)}
+                        placeholder="Enter authorized email"
+                        className="w-full px-3.5 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:border-[#074d1b]"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-700 mb-1">Password</label>
+                      <div className="relative">
+                        <input
+                          type={showPassword ? 'text' : 'password'}
+                          required
+                          value={authPassword}
+                          onChange={(e) => setAuthPassword(e.target.value)}
+                          placeholder="Enter password"
+                          className="w-full pl-3.5 pr-10 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:border-[#074d1b]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowPassword((v) => !v)}
+                          aria-label={showPassword ? 'Hide password' : 'Show password'}
+                          className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700 cursor-pointer"
+                        >
+                          {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </button>
+                      </div>
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={authLoading || needsSetup === null}
+                      className="w-full py-2.5 rounded-lg bg-[#074d1b] hover:bg-[#053b14] disabled:opacity-60 text-white font-bold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                    >
+                      <Lock className="w-4 h-4" />
+                      <span>
+                        {authLoading
+                          ? 'Verifying...'
+                          : needsSetup
+                          ? 'Save Credentials & Sign In'
+                          : 'Sign In to Account'}
+                      </span>
+                    </button>
+                  </form>
+                </>
+              )}
+            </div>
+
+            <div className="md:col-span-2 space-y-4">
+              <div className="bg-[#fef4d0] border border-amber-200 rounded-2xl p-5 space-y-2.5">
+                <h3 className="font-display font-bold text-sm text-[#054223] flex items-center gap-2">
+                  <ShieldCheck className="w-5 h-5 text-[#074d1b]" />
+                  <span>Member Benefits</span>
+                </h3>
+                <ul className="space-y-2 text-xs text-gray-800">
+                  <li className="flex items-start gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-[#19b34a] shrink-0 mt-0.5" />
+                    <span>Quick reorder from your previous Unani remedy purchases.</span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-[#19b34a] shrink-0 mt-0.5" />
+                    <span>Track all Cash on Delivery parcels from one dashboard.</span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-[#19b34a] shrink-0 mt-0.5" />
+                    <span>Free Hakeem consultation follow-ups &amp; seasonal combo offers.</span>
+                  </li>
+                </ul>
+              </div>
+              <div className="bg-[#043c22] text-white rounded-2xl p-5 space-y-2">
+                <p className="font-bold text-sm">Need help signing in?</p>
+                <p className="text-xs text-green-200">
+                  Message our 24/7 WhatsApp support desk anytime for order or account assistance.
+                </p>
+                <a
+                  href={buildWhatsAppOrderUrl('Assalam-o-Alaikum Karar Matab! I need help with my account.')}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 bg-[#1db344] hover:bg-[#189b39] text-white text-xs font-bold px-3.5 py-2 rounded-md mt-1"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  <span>WhatsApp Support</span>
+                </a>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    );
+  }
+
+  /* ------------------------ 8. SUPPORT / FAQ / POLICIES ---------------------- */
+  return (
+    <main className="flex-1 bg-[#f7f9f7]">
+      <PageBreadcrumb
+        title={
+          page === 'faq'
+            ? 'Frequently Asked Questions'
+            : page === 'privacy'
+            ? 'Privacy Policy'
+            : 'Terms & Conditions'
+        }
+        onBackHome={onBackHome}
+      />
+      <section className="py-7">
+        <div className="max-w-[820px] mx-auto px-4 space-y-4">
+          <div className="flex flex-wrap gap-2">
+            {[
+              { id: 'faq' as const, label: 'FAQs & Shipping' },
+              { id: 'privacy' as const, label: 'Privacy Policy' },
+              { id: 'terms' as const, label: 'Terms & Conditions' },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                onClick={() => onNavigatePage(tab.id)}
+                className={`text-xs font-bold px-4 py-2 rounded-lg cursor-pointer ${
+                  page === tab.id
+                    ? 'bg-[#074d1b] text-white'
+                    : 'bg-white text-gray-800 border border-gray-200 hover:border-[#074d1b]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-xs space-y-4 text-sm text-gray-700 leading-relaxed">
+            {page === 'faq' && (
+              <>
+                <h1 className="font-display font-extrabold text-xl text-[#054223] flex items-center gap-2">
+                  <HelpCircle className="w-5 h-5" />
+                  <span>Frequently Asked Questions</span>
+                </h1>
+                <div className="space-y-3 text-xs sm:text-sm">
+                  <div className="p-3.5 rounded-xl bg-[#f7f9f7] border border-gray-200">
+                    <p className="font-bold text-gray-900">1. How does Free Delivery work?</p>
+                    <p className="text-gray-600 mt-1">All orders of PKR 2,000 or more qualify automatically for Free Delivery anywhere in Pakistan. Orders below Rs. 2,000 have a flat Rs. 200 delivery fee.</p>
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-[#f7f9f7] border border-gray-200">
+                    <p className="font-bold text-gray-900">2. Can I pay via Cash on Delivery?</p>
+                    <p className="text-gray-600 mt-1">Yes! Every order is eligible for Cash on Delivery across Pakistan within 2–4 working days.</p>
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-[#f7f9f7] border border-gray-200">
+                    <p className="font-bold text-gray-900">3. Are your products 100% pure Unani herbs?</p>
+                    <p className="text-gray-600 mt-1">Yes, Karar Matab formulations are prepared purely from natural herbs, roots, resins, and cold-pressed oils with zero synthetic steroids.</p>
+                  </div>
+                </div>
+              </>
+            )}
+
+            {page === 'privacy' && (
+              <>
+                <h1 className="font-display font-extrabold text-xl text-[#054223] flex items-center gap-2">
+                  <ShieldCheck className="w-5 h-5" />
+                  <span>Karar Matab Privacy Policy</span>
+                </h1>
+                <p className="text-xs sm:text-sm text-gray-600">
+                  We collect only the information required to process your Cash on Delivery orders and free Hakeem consultations (your name, mobile number, city, and delivery address). Your contact details are never sold, rented, or shared with unrelated third-party marketers.
+                </p>
+              </>
+            )}
+
+            {page === 'terms' && (
+              <>
+                <h1 className="font-display font-extrabold text-xl text-[#054223] flex items-center gap-2">
+                  <Truck className="w-5 h-5" />
+                  <span>Terms &amp; Conditions</span>
+                </h1>
+                <p className="text-xs sm:text-sm text-gray-600">
+                  All Karar Matab products are traditional Unani herbal care remedies prepared for wellness support. Unopened, sealed packages damaged during courier transit may be replaced free of charge within 7 days of delivery by contacting our 24/7 WhatsApp desk.
+                </p>
+              </>
+            )}
+          </div>
+        </div>
+      </section>
+    </main>
+  );
+}
