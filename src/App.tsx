@@ -2311,7 +2311,16 @@ export default function App() {
         {/* Bottom Copyright + Social Strip */}
         <div className="bg-[#022714] border-t border-white/10 py-2.5">
           <div className="max-w-[980px] mx-auto px-4 flex flex-wrap items-center justify-between gap-2 text-[11px] text-green-100/80">
-            <p>&copy; 2026 Karar Matab. All Rights Reserved.</p>
+            <div className="flex items-center gap-3">
+              <p>&copy; 2026 Karar Matab. All Rights Reserved.</p>
+              <button
+                type="button"
+                onClick={openAdminPage}
+                className="text-[10px] text-emerald-400/70 hover:text-[#facc15] transition-colors underline cursor-pointer"
+              >
+                Admin
+              </button>
+            </div>
             <div className="flex items-center gap-2">
               <a
                 href="https://facebook.com"
