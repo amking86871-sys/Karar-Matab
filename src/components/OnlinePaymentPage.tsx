@@ -19,6 +19,7 @@ import {
   buildWhatsAppOrderUrl,
   launchWhatsAppLink,
 } from './StoreModals';
+import { formatStorePrice } from '../data/products';
 import { AmbientBotanicalBackdrop, EASE_PREMIUM, MaskedTextReveal } from './MotionPrimitives';
 
 export type OnlinePaymentMethodId = 'jazzcash' | 'easypaisa' | 'bank' | 'card';
@@ -41,6 +42,7 @@ export interface OnlinePaymentDraft {
 export function OnlinePaymentPage({
   draft,
   cartItems,
+  currency = 'PKR',
   onBackToStore,
   onBackToCart,
   onPlaceOrder,
@@ -49,6 +51,7 @@ export function OnlinePaymentPage({
 }: {
   draft: OnlinePaymentDraft | null;
   cartItems: CartItem[];
+  currency?: 'PKR' | 'USD' | 'AED';
   onBackToStore: () => void;
   onBackToCart: () => void;
   onPlaceOrder: (
@@ -250,7 +253,7 @@ export function OnlinePaymentPage({
       : `${activeItems[0].name} × ${activeItems[0].quantity} + ${activeItems.length - 1} more item(s)`;
 
   return (
-    <main className="flex-1 bg-[#eef5ef] py-7 sm:py-10 px-3 sm:px-6 relative overflow-hidden">
+    <main className="flex-1 bg-[#eef5ef] dark:bg-[#0b1610] py-7 sm:py-10 px-3 sm:px-6 relative overflow-hidden">
       <AmbientBotanicalBackdrop variant="soft" />
 
       <div className="max-w-[960px] mx-auto relative z-10">
@@ -258,7 +261,7 @@ export function OnlinePaymentPage({
           initial={{ opacity: 0, y: 14 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.38, ease: EASE_PREMIUM }}
-          className="bg-white/95 backdrop-blur-sm rounded-[28px] border border-[#cde3d1] shadow-xl p-5 sm:p-8 lg:p-10 space-y-6"
+          className="bg-white/95 dark:bg-[#13241b] backdrop-blur-sm rounded-[28px] border border-[#cde3d1] dark:border-emerald-900 shadow-xl p-5 sm:p-8 lg:p-10 space-y-6"
         >
           {/* Top Brand & Back Bar */}
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -267,11 +270,11 @@ export function OnlinePaymentPage({
                 <Leaf className="w-5 h-5" />
               </div>
               <div>
-                <p className="font-display font-extrabold text-base text-[#054223] leading-none">
+                <p className="font-display font-extrabold text-base text-[#054223] dark:text-white leading-none">
                   Karar Matab Pay
                 </p>
-                <p className="text-[11px] text-gray-500 mt-0.5 flex items-center gap-1">
-                  <Lock className="w-3 h-3 text-[#074d1b]" />
+                <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5 flex items-center gap-1">
+                  <Lock className="w-3 h-3 text-[#074d1b] dark:text-[#facc15]" />
                   <span>Encrypted Online Order &amp; Instant Send</span>
                 </p>
               </div>
@@ -283,7 +286,7 @@ export function OnlinePaymentPage({
                 whileTap={{ scale: 0.96 }}
                 type="button"
                 onClick={onBackToCart}
-                className="px-4 py-2 rounded-full border border-[#b8d8be] bg-[#f4faf5] hover:bg-[#e7f5ea] text-[#054223] text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                className="px-4 py-2 rounded-full border border-[#b8d8be] dark:border-emerald-800 bg-[#f4faf5] dark:bg-[#0e1b14] hover:bg-[#e7f5ea] text-[#054223] dark:text-emerald-200 text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 <span>Back to Cart</span>
@@ -299,19 +302,19 @@ export function OnlinePaymentPage({
           </div>
 
           {/* Your Bill Bar (Inspired by Reference Layout) */}
-          <div className="rounded-2xl border border-[#bad8bf] bg-[#f4faf5] px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
-            <span className="font-display font-extrabold text-base sm:text-lg text-[#054223]">
+          <div className="rounded-2xl border border-[#bad8bf] dark:border-emerald-800 bg-[#f4faf5] dark:bg-[#0e1b14] px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+            <span className="font-display font-extrabold text-base sm:text-lg text-[#054223] dark:text-white">
               Your bill
             </span>
-            <span className="text-xs sm:text-sm font-medium text-[#1b4d2b]">
+            <span className="text-xs sm:text-sm font-medium text-[#1b4d2b] dark:text-emerald-300">
               {billSummaryText}
             </span>
             <div className="text-right tabular-nums">
-              <span className="text-xs text-gray-500 mr-1.5">
-                {deliveryFee === 0 ? 'Free Delivery =' : `Incl. Rs. ${deliveryFee} Delivery =`}
+              <span className="text-xs text-gray-500 dark:text-gray-400 mr-1.5">
+                {deliveryFee === 0 ? 'Free Delivery =' : `Incl. ${formatStorePrice(deliveryFee, currency)} Delivery =`}
               </span>
-              <span className="text-sm sm:text-base font-extrabold text-[#054223]">
-                Rs. {total.toLocaleString()} (PKR)
+              <span className="text-sm sm:text-base font-extrabold text-[#054223] dark:text-[#facc15]">
+                {formatStorePrice(total, currency)}
               </span>
             </div>
           </div>

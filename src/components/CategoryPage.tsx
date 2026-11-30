@@ -12,6 +12,7 @@ import {
   ALL_PRODUCTS,
   HEALTH_CATEGORIES,
   Product,
+  formatStorePrice,
 } from '../data/products';
 import { CategoryIcon } from './CategoryIcons';
 import { OnlineOrderContext, buildWhatsAppOrderUrl, launchWhatsAppLink } from './StoreModals';
@@ -73,6 +74,8 @@ const CATEGORY_DETAILS: Record<
 
 export function CategoryPage({
   categoryName,
+  catalog = ALL_PRODUCTS,
+  currency = 'PKR',
   onBackHome,
   onSelectCategory,
   onOpenProduct,
@@ -81,6 +84,8 @@ export function CategoryPage({
   onOpenOnlineSend,
 }: {
   categoryName: string;
+  catalog?: Product[];
+  currency?: 'PKR' | 'USD' | 'AED';
   onBackHome: () => void;
   onSelectCategory: (name: string) => void;
   onOpenProduct: (product: Product) => void;
@@ -98,7 +103,7 @@ export function CategoryPage({
   };
 
   const categoryProducts = useMemo(() => {
-    const list = ALL_PRODUCTS.filter((p) => p.category === categoryName);
+    const list = catalog.filter((p) => p.category === categoryName);
     if (sortBy === 'price-asc') {
       return [...list].sort((a, b) => a.price - b.price);
     }
@@ -106,39 +111,39 @@ export function CategoryPage({
       return [...list].sort((a, b) => b.price - a.price);
     }
     return list;
-  }, [categoryName, sortBy]);
+  }, [catalog, categoryName, sortBy]);
 
   return (
-    <main className="flex-1 bg-[#f7f9f7]">
+    <main className="flex-1 bg-[#f7f9f7] dark:bg-[#0b1610]">
       {/* Breadcrumb & Back Bar */}
-      <div className="bg-white border-b border-gray-200">
+      <div className="bg-white dark:bg-[#0e1b14] border-b border-gray-200 dark:border-emerald-900">
         <div className="max-w-[980px] mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-xs text-gray-600">
+          <div className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
             <motion.button
               whileHover={{ x: -2 }}
               whileTap={{ scale: 0.97 }}
               onClick={onBackHome}
-              className="inline-flex items-center gap-1.5 font-bold text-[#074d1b] hover:underline cursor-pointer"
+              className="inline-flex items-center gap-1.5 font-bold text-[#074d1b] dark:text-[#facc15] hover:underline cursor-pointer"
             >
               <ArrowLeft className="w-4 h-4" />
               <span>Back to Home</span>
             </motion.button>
-            <span className="text-gray-300">/</span>
+            <span className="text-gray-300 dark:text-emerald-800">/</span>
             <span>Health Categories</span>
-            <span className="text-gray-300">/</span>
-            <span className="font-bold text-gray-900">{categoryName}</span>
+            <span className="text-gray-300 dark:text-emerald-800">/</span>
+            <span className="font-bold text-gray-900 dark:text-white">{categoryName}</span>
           </div>
 
           <div className="flex items-center gap-2 text-xs">
-            <SlidersHorizontal className="w-3.5 h-3.5 text-gray-500" />
-            <label htmlFor="category-sort" className="text-gray-600 font-medium">
+            <SlidersHorizontal className="w-3.5 h-3.5 text-gray-500 dark:text-gray-400" />
+            <label htmlFor="category-sort" className="text-gray-600 dark:text-gray-300 font-medium">
               Sort:
             </label>
             <select
               id="category-sort"
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as 'featured' | 'price-asc' | 'price-desc')}
-              className="border border-gray-300 rounded-md px-2.5 py-1 text-xs font-semibold text-gray-800 bg-white focus:outline-none focus:border-[#074d1b]"
+              className="border border-gray-300 dark:border-emerald-800 rounded-md px-2.5 py-1 text-xs font-semibold text-gray-800 dark:text-white bg-white dark:bg-[#13241b] focus:outline-none focus:border-[#074d1b]"
             >
               <option value="featured">Featured</option>
               <option value="price-asc">Price: Low to High</option>
@@ -212,9 +217,9 @@ export function CategoryPage({
       </section>
 
       {/* Quick Category Switcher Strip */}
-      <section className="bg-[#fef4d0] border-b border-amber-200/70 py-3">
+      <section className="bg-[#fef4d0] dark:bg-[#142318] border-b border-amber-200/70 dark:border-emerald-900 py-3">
         <div className="max-w-[980px] mx-auto px-4 flex flex-wrap items-center gap-2">
-          <span className="text-xs font-bold text-[#054223] mr-1">Switch Category:</span>
+          <span className="text-xs font-bold text-[#054223] dark:text-[#facc15] mr-1">Switch Category:</span>
           {HEALTH_CATEGORIES.map((cat) => {
             const active = cat.name === categoryName;
             return (
@@ -226,7 +231,7 @@ export function CategoryPage({
                 className={`text-xs font-bold px-3 py-1.5 rounded-md transition-colors cursor-pointer ${
                   active
                     ? 'bg-[#074d1b] text-white shadow-xs'
-                    : 'bg-white text-gray-800 border border-amber-200 hover:border-[#074d1b]'
+                    : 'bg-white dark:bg-[#13241b] text-gray-800 dark:text-gray-100 border border-amber-200 dark:border-emerald-800 hover:border-[#074d1b]'
                 }`}
               >
                 {cat.name}
@@ -240,8 +245,8 @@ export function CategoryPage({
       <ScrollRevealSection className="py-7">
         <div className="max-w-[980px] mx-auto px-4">
           <div className="flex items-center justify-between mb-4">
-            <p className="text-sm text-gray-700 max-w-2xl leading-relaxed">{details.description}</p>
-            <span className="text-xs font-bold text-[#054223] whitespace-nowrap ml-4 tabular-nums">
+            <p className="text-sm text-gray-700 dark:text-gray-300 max-w-2xl leading-relaxed">{details.description}</p>
+            <span className="text-xs font-bold text-[#054223] dark:text-[#facc15] whitespace-nowrap ml-4 tabular-nums">
               {categoryProducts.length} Remedies Found
             </span>
           </div>
@@ -253,7 +258,7 @@ export function CategoryPage({
           >
             {categoryProducts.map((product) => (
               <StaggerItem key={`catpage-${product.id}`}>
-                <div className="herbal-card-hover relative bg-white rounded-xl border border-gray-200 hover:border-[#074d1b] p-3.5 pt-7 flex flex-col justify-between shadow-xs h-full">
+                <div className="herbal-card-hover relative bg-white dark:bg-[#13241b] rounded-xl border border-gray-200 dark:border-emerald-900/70 hover:border-[#074d1b] p-3.5 pt-7 flex flex-col justify-between shadow-xs h-full">
                   {product.badge && (
                     <span className="absolute top-2.5 left-2.5 bg-[#e61610] text-white text-[9px] font-bold px-2.5 py-0.5 rounded-full leading-none z-10">
                       {product.badge}
@@ -264,33 +269,33 @@ export function CategoryPage({
                     onClick={() => onOpenProduct(product)}
                     className="text-center cursor-pointer group"
                   >
-                    <div className="h-32 flex items-center justify-center bg-[#fafafa] rounded-lg p-2 mb-3 border border-gray-100 overflow-hidden">
+                    <div className="h-32 flex items-center justify-center bg-[#fafafa] dark:bg-[#0c1811] rounded-lg p-2 mb-3 border border-gray-100 dark:border-emerald-950 overflow-hidden">
                       <AnimatedImageReveal
                         src={product.image}
                         alt={product.name}
                         className="max-h-24 object-contain group-hover:scale-108 transition-transform duration-300"
                       />
                     </div>
-                    <h2 className="text-sm font-bold text-gray-900 leading-snug group-hover:text-[#074d1b] transition-colors">
+                    <h2 className="text-sm font-bold text-gray-900 dark:text-white leading-snug group-hover:text-[#074d1b] dark:group-hover:text-[#facc15] transition-colors">
                       {product.name}
                     </h2>
                     {product.subtitle && (
-                      <p className="text-xs text-gray-500 mt-0.5">{product.subtitle}</p>
+                      <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">{product.subtitle}</p>
                     )}
-                    <p className="text-[11.5px] text-gray-600 mt-1.5 line-clamp-2 leading-relaxed">
+                    <p className="text-[11.5px] text-gray-600 dark:text-gray-300 mt-1.5 line-clamp-2 leading-relaxed">
                       {product.description}
                     </p>
                   </button>
 
-                  <div className="mt-3 pt-2.5 border-t border-gray-100">
+                  <div className="mt-3 pt-2.5 border-t border-gray-100 dark:border-emerald-900/60">
                     <div className="flex items-baseline justify-center gap-2 mb-2.5 tabular-nums">
                       {product.originalPrice && (
                         <span className="text-xs text-gray-400 line-through">
-                          Rs. {product.originalPrice.toLocaleString()}
+                          {formatStorePrice(product.originalPrice, currency)}
                         </span>
                       )}
-                      <span className="text-base font-extrabold text-[#054223]">
-                        PKR {product.price.toLocaleString()}
+                      <span className="text-base font-extrabold text-[#054223] dark:text-emerald-300">
+                        {formatStorePrice(product.price, currency)}
                       </span>
                     </div>
 
@@ -314,17 +319,17 @@ export function CategoryPage({
       {/* Hakeem Consultation Banner for this Category */}
       <ScrollRevealSection className="pb-8">
         <div className="max-w-[980px] mx-auto px-4">
-          <div className="relative overflow-hidden bg-[#c7e8bd] border border-[#a8d69c] rounded-2xl p-5 sm:p-6 flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div className="relative overflow-hidden bg-[#c7e8bd] dark:bg-[#132a1d] border border-[#a8d69c] dark:border-emerald-800 rounded-2xl p-5 sm:p-6 flex flex-col sm:flex-row items-center justify-between gap-4">
             <AmbientBotanicalBackdrop variant="soft" />
             <div className="flex items-start gap-3 relative z-10">
               <div className="w-10 h-10 rounded-full bg-[#074d1b] text-[#facc15] flex items-center justify-center shrink-0">
                 <Sparkles className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="font-display font-bold text-base text-[#054223]">
+                <h3 className="font-display font-bold text-base text-[#054223] dark:text-white">
                   Need guidance for {categoryName}?
                 </h3>
-                <p className="text-xs text-gray-800 mt-0.5">
+                <p className="text-xs text-gray-800 dark:text-gray-300 mt-0.5">
                   Consult a senior Karar Matab Hakeem free of charge for dosage &amp; personalized Unani recommendations.
                 </p>
               </div>

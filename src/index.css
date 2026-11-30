@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
   body {
@@ -6,6 +7,12 @@
     color: #111827;
     background-color: #ffffff;
     -webkit-font-smoothing: antialiased;
+    transition: background-color 200ms ease, color 200ms ease;
+  }
+
+  .dark body {
+    color: #f3f4f6;
+    background-color: #0b1610;
   }
 
   h1, h2, h3, h4, .font-display {

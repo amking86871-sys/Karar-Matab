@@ -31,7 +31,9 @@ import {
   BasketDeal,
   HEALTH_CATEGORIES,
   Product,
+  formatStorePrice,
 } from '../data/products';
+import type { SavedCustomerAddress } from './CustomerDashboardPage';
 import { EASE_PREMIUM } from './MotionPrimitives';
 
 export interface CartItem {
@@ -49,8 +51,19 @@ export interface PlacedOrder {
   orderId: string;
   customerName: string;
   phone: string;
+  email?: string;
+  country?: string;
+  postalCode?: string;
   address: string;
+  billingAddress?: string;
   city: string;
+  shippingMethod?: string;
+  paymentMethod?: string;
+  subtotal?: number;
+  discount?: number;
+  tax?: number;
+  shippingFee?: number;
+  couponCode?: string;
   items: CartItem[];
   total: number;
   createdAt: string;
@@ -255,7 +268,7 @@ export function OnlineOrderModal({
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: 10 }}
             transition={{ duration: 0.26, ease: EASE_PREMIUM }}
-            className="bg-white rounded-2xl max-w-md w-full overflow-hidden shadow-2xl border border-gray-200 max-h-[92vh] flex flex-col"
+            className="bg-white dark:bg-[#0e1b14] rounded-2xl max-w-md w-full overflow-hidden shadow-2xl border border-gray-200 dark:border-emerald-900 max-h-[92vh] flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="bg-[#054223] text-white px-5 py-4 flex items-center justify-between shrink-0">
@@ -462,6 +475,13 @@ export function CartDrawer({
   items,
   orders,
   savedItems,
+  currency = 'PKR',
+  taxRatePercent = 0,
+  freeDeliveryThreshold = 2000,
+  standardShippingFee = 200,
+  expressShippingFee = 450,
+  openToCheckoutSignal = 0,
+  user = null,
   onUpdateQty,
   onRemove,
   onPlaceOrder,
@@ -477,6 +497,13 @@ export function CartDrawer({
   items: CartItem[];
   orders: PlacedOrder[];
   savedItems: Product[];
+  currency?: 'PKR' | 'USD' | 'AED';
+  taxRatePercent?: number;
+  freeDeliveryThreshold?: number;
+  standardShippingFee?: number;
+  expressShippingFee?: number;
+  openToCheckoutSignal?: number;
+  user?: { name: string; email: string } | null;
   onUpdateQty: (id: string, delta: number) => void;
   onRemove: (id: string) => void;
   onPlaceOrder: (
@@ -519,6 +546,7 @@ export function CartDrawer({
     }
   })();
 
+  const [savedAddresses, setSavedAddresses] = useState<SavedCustomerAddress[]>([]);
   const [email, setEmail] = useState<string>(savedCheckoutDefaults.email || '');
   const [name, setName] = useState<string>(savedCheckoutDefaults.name || '');
   const [phone, setPhone] = useState<string>(savedCheckoutDefaults.phone || '');
@@ -528,6 +556,9 @@ export function CartDrawer({
   const [province, setProvince] = useState<string>(savedCheckoutDefaults.province || 'Punjab');
   const [postalCode, setPostalCode] = useState<string>(savedCheckoutDefaults.postalCode || '');
   const [country, setCountry] = useState<string>(savedCheckoutDefaults.country || 'Pakistan');
+  const [shippingMethod, setShippingMethod] = useState<'standard' | 'express'>('standard');
+  const [sameBillingAddress, setSameBillingAddress] = useState<boolean>(true);
+  const [billingAddress, setBillingAddress] = useState<string>('');
   const [saveInfo, setSaveInfo] = useState<boolean>(true);
   const [paymentMethod, setPaymentMethod] = useState<'cod' | 'wallet' | 'bank'>('cod');
   const [onlineAccountNumber, setOnlineAccountNumber] = useState<string>(savedCheckoutDefaults.phone || '');
@@ -536,9 +567,30 @@ export function CartDrawer({
   const [error, setError] = useState('');
   const [completedOrder, setCompletedOrder] = useState<PlacedOrder | null>(null);
 
+  React.useEffect(() => {
+    if (!isOpen) return;
+    try {
+      const raw = localStorage.getItem('karar_matab_saved_addresses');
+      setSavedAddresses(raw ? JSON.parse(raw) : []);
+    } catch {
+      setSavedAddresses([]);
+    }
+    if (user) {
+      if (!name.trim()) setName(user.name);
+      if (!email.trim()) setEmail(user.email);
+    }
+  }, [isOpen, user]);
+
+  React.useEffect(() => {
+    if (openToCheckoutSignal > 0 && items.length > 0) {
+      setActiveTab('bag');
+      setStep('checkout');
+      setCheckoutStep(1);
+    }
+  }, [openToCheckoutSignal]);
+
   const bagCount = items.reduce((sum, item) => sum + item.quantity, 0);
   const subtotal = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
-  const freeDeliveryThreshold = 2000;
 
   let discount = 0;
   if (appliedPromo === 'HIKMAT10') {
@@ -549,8 +601,15 @@ export function CartDrawer({
 
   const discountedSubtotal = Math.max(0, subtotal - discount);
   const deliveryFee =
-    subtotal === 0 || appliedPromo === 'FREESHIP' || subtotal >= freeDeliveryThreshold ? 0 : 200;
-  const total = discountedSubtotal + deliveryFee;
+    subtotal === 0
+      ? 0
+      : shippingMethod === 'express'
+      ? expressShippingFee
+      : appliedPromo === 'FREESHIP' || subtotal >= freeDeliveryThreshold
+      ? 0
+      : standardShippingFee;
+  const taxAmount = Math.round(discountedSubtotal * (Math.max(0, taxRatePercent) / 100));
+  const total = discountedSubtotal + deliveryFee + taxAmount;
   const remainingForFree = Math.max(0, freeDeliveryThreshold - subtotal);
   const progressPercent = Math.min(100, Math.round((subtotal / freeDeliveryThreshold) * 100));
 
@@ -675,8 +734,19 @@ export function CartDrawer({
       {
         customerName: name.trim(),
         phone: effectivePhone,
+        email: email.trim() || undefined,
+        country,
+        postalCode: postalCode.trim() || undefined,
         city: city.trim(),
         address: formattedAddress,
+        billingAddress: sameBillingAddress ? formattedAddress : billingAddress.trim() || formattedAddress,
+        shippingMethod: shippingMethod === 'express' ? 'Express Courier' : 'Standard Courier',
+        paymentMethod: paymentLabel,
+        subtotal,
+        discount,
+        tax: taxAmount,
+        shippingFee: deliveryFee,
+        couponCode: appliedPromo || undefined,
         items,
         total,
       },
@@ -756,7 +826,7 @@ export function CartDrawer({
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.96, y: 10 }}
             transition={{ duration: 0.28, ease: EASE_PREMIUM }}
-            className="bg-white rounded-2xl shadow-2xl max-w-4xl w-full max-h-[92vh] overflow-y-auto border border-gray-200"
+            className="bg-white dark:bg-[#0e1b14] dark:text-gray-100 rounded-2xl shadow-2xl max-w-4xl w-full max-h-[92vh] overflow-y-auto border border-gray-200 dark:border-emerald-900"
             onClick={(e) => e.stopPropagation()}
           >
           {/* Top Brand & Navigation Header */}
@@ -804,7 +874,13 @@ export function CartDrawer({
           <div className="px-6 sm:px-8 py-6 grid grid-cols-1 lg:grid-cols-[1.2fr_0.95fr] gap-8 items-start">
             {/* Left Column: Multi-step Checkout Form */}
             <div>
-              <h2 className="text-2xl font-extrabold text-gray-900 tracking-tight mb-5">Checkout</h2>
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-5">
+                <h2 className="text-2xl font-extrabold text-gray-900 dark:text-white tracking-tight">Checkout</h2>
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#eef8eb] dark:bg-emerald-950/70 text-[#054223] dark:text-emerald-300 border border-[#cde6d1] dark:border-emerald-800">
+                  <UserCheck className="w-3.5 h-3.5" />
+                  {user ? `Member: ${user.name}` : 'Guest Checkout (No Account Needed)'}
+                </span>
+              </div>
 
               {/* 3-Step Indicator: Shipping -> Payment -> Review */}
               <div className="flex items-center gap-2 sm:gap-3 mb-7">
@@ -863,8 +939,36 @@ export function CartDrawer({
               {/* STEP 1: SHIPPING */}
               {checkoutStep === 1 && (
                 <form onSubmit={handleContinueToPayment} className="space-y-5">
+                  {savedAddresses.length > 0 && (
+                    <div className="p-3 rounded-xl bg-[#f4faf5] dark:bg-[#13241b] border border-[#cde6d1] dark:border-emerald-800 space-y-2">
+                      <p className="text-[11px] font-bold text-[#054223] dark:text-emerald-300">
+                        Quick-Fill from Saved Addresses:
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {savedAddresses.map((addr) => (
+                          <button
+                            key={addr.id}
+                            type="button"
+                            onClick={() => {
+                              setName(addr.fullName);
+                              setPhone(addr.phone);
+                              if (addr.email) setEmail(addr.email);
+                              setCountry(addr.country || 'Pakistan');
+                              setCity(addr.city);
+                              setAddressLine1(addr.addressLine1);
+                              if (addr.postalCode) setPostalCode(addr.postalCode);
+                              onNotify(`Loaded saved "${addr.label}" address`);
+                            }}
+                            className="text-[11px] font-bold px-2.5 py-1 rounded-md bg-white dark:bg-[#0b1610] border border-[#a8d69c] dark:border-emerald-800 text-[#054223] dark:text-emerald-200 hover:bg-[#074d1b] hover:text-white transition-colors cursor-pointer"
+                          >
+                            {addr.label}: {addr.city}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                   <div className="space-y-2.5">
-                    <h3 className="text-xs font-bold text-gray-900">Contact Information</h3>
+                    <h3 className="text-xs font-bold text-gray-900 dark:text-white">Contact Information</h3>
                     <div className="grid sm:grid-cols-2 gap-3">
                       <div className="rounded-xl border border-gray-200 px-3.5 py-2 focus-within:border-[#074d1b] transition-colors">
                         <label className="block text-[11px] font-medium text-gray-500">
@@ -995,7 +1099,66 @@ export function CartDrawer({
                     </div>
                   </div>
 
-                  <label className="flex items-center gap-2.5 text-xs text-gray-700 cursor-pointer select-none pt-1">
+                  <div className="space-y-2">
+                    <h3 className="text-xs font-bold text-gray-900 dark:text-white">Shipping Method</h3>
+                    <div className="grid sm:grid-cols-2 gap-2.5">
+                      {[
+                        {
+                          id: 'standard' as const,
+                          title: 'Standard Courier (2–4 Days)',
+                          feeText:
+                            subtotal >= freeDeliveryThreshold || appliedPromo === 'FREESHIP'
+                              ? 'FREE'
+                              : formatStorePrice(standardShippingFee, currency),
+                        },
+                        {
+                          id: 'express' as const,
+                          title: 'Express Next-Day Dispatch',
+                          feeText: formatStorePrice(expressShippingFee, currency),
+                        },
+                      ].map((sm) => (
+                        <button
+                          key={sm.id}
+                          type="button"
+                          onClick={() => setShippingMethod(sm.id)}
+                          className={`p-3 rounded-xl border text-left flex items-center justify-between text-xs cursor-pointer transition-colors ${
+                            shippingMethod === sm.id
+                              ? 'border-[#074d1b] bg-[#f4faf5] dark:bg-emerald-950/60 font-bold text-[#054223] dark:text-emerald-200'
+                              : 'border-gray-200 dark:border-emerald-900 text-gray-700 dark:text-gray-300'
+                          }`}
+                        >
+                          <span>{sm.title}</span>
+                          <span className="tabular-nums font-extrabold">{sm.feeText}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <label className="flex items-center gap-2.5 text-xs text-gray-700 dark:text-gray-300 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={sameBillingAddress}
+                        onChange={(e) => setSameBillingAddress(e.target.checked)}
+                        className="w-4 h-4 rounded accent-[#074d1b] cursor-pointer"
+                      />
+                      <span>Billing address is the same as shipping address</span>
+                    </label>
+                    {!sameBillingAddress && (
+                      <div className="rounded-xl border border-gray-200 dark:border-emerald-900 px-3.5 py-2">
+                        <label className="block text-[11px] font-medium text-gray-500">Billing Address</label>
+                        <input
+                          type="text"
+                          value={billingAddress}
+                          onChange={(e) => setBillingAddress(e.target.value)}
+                          placeholder="Full billing street, city & postal code"
+                          className="w-full text-xs text-gray-900 dark:text-white focus:outline-none mt-0.5 bg-transparent"
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  <label className="flex items-center gap-2.5 text-xs text-gray-700 dark:text-gray-300 cursor-pointer select-none pt-1">
                     <input
                       type="checkbox"
                       checked={saveInfo}
@@ -1298,13 +1461,13 @@ export function CartDrawer({
             </div>
 
             {/* Right Column: Order Summary Card */}
-            <div className="rounded-2xl border border-gray-200 p-6 bg-white space-y-5">
-              <h3 className="text-base font-extrabold text-gray-900">Order Summary</h3>
+            <div className="rounded-2xl border border-gray-200 dark:border-emerald-900 p-6 bg-white dark:bg-[#13241b] space-y-5">
+              <h3 className="text-base font-extrabold text-gray-900 dark:text-white">Order Summary</h3>
 
               <div className="space-y-4 max-h-60 overflow-y-auto pr-1">
                 {items.map((item) => (
                   <div key={item.id} className="flex items-center gap-3.5">
-                    <div className="w-14 h-14 rounded-xl bg-[#fafafa] border border-gray-100 p-1.5 flex items-center justify-center shrink-0">
+                    <div className="w-14 h-14 rounded-xl bg-[#fafafa] dark:bg-[#0b1610] border border-gray-100 dark:border-emerald-950 p-1.5 flex items-center justify-center shrink-0">
                       <img
                         src={item.image}
                         alt={item.name}
@@ -1312,44 +1475,52 @@ export function CartDrawer({
                       />
                     </div>
                     <div className="flex-1 min-w-0">
-                      <p className="text-xs font-bold text-gray-900 truncate">{item.name}</p>
+                      <p className="text-xs font-bold text-gray-900 dark:text-white truncate">{item.name}</p>
                       {item.subtitle && (
-                        <p className="text-[11px] text-gray-500 truncate">{item.subtitle}</p>
+                        <p className="text-[11px] text-gray-500 dark:text-gray-400 truncate">{item.subtitle}</p>
                       )}
-                      <p className="text-[11px] text-gray-500 mt-0.5">Qty: {item.quantity}</p>
+                      <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">Qty: {item.quantity}</p>
                     </div>
-                    <span className="text-xs font-bold text-gray-900 tabular-nums shrink-0">
-                      Rs. {(item.price * item.quantity).toLocaleString()}
+                    <span className="text-xs font-bold text-gray-900 dark:text-emerald-300 tabular-nums shrink-0">
+                      {formatStorePrice(item.price * item.quantity, currency)}
                     </span>
                   </div>
                 ))}
               </div>
 
-              <div className="border-t border-gray-100 pt-4 space-y-2.5 text-xs">
-                <div className="flex justify-between text-gray-600">
+              <div className="border-t border-gray-100 dark:border-emerald-900 pt-4 space-y-2.5 text-xs">
+                <div className="flex justify-between text-gray-600 dark:text-gray-300">
                   <span>Subtotal</span>
-                  <span className="font-semibold text-gray-900 tabular-nums">
-                    Rs. {subtotal.toLocaleString()}
+                  <span className="font-semibold text-gray-900 dark:text-white tabular-nums">
+                    {formatStorePrice(subtotal, currency)}
                   </span>
                 </div>
-                <div className="flex justify-between text-gray-600">
-                  <span>Shipping</span>
-                  <span className="font-semibold text-gray-900 tabular-nums">
-                    {deliveryFee === 0 ? 'Rs. 0' : `Rs. ${deliveryFee.toLocaleString()}`}
+                <div className="flex justify-between text-gray-600 dark:text-gray-300">
+                  <span>Shipping ({shippingMethod === 'express' ? 'Express' : 'Standard'})</span>
+                  <span className="font-semibold text-gray-900 dark:text-white tabular-nums">
+                    {deliveryFee === 0 ? 'FREE' : formatStorePrice(deliveryFee, currency)}
                   </span>
                 </div>
+                {taxAmount > 0 && (
+                  <div className="flex justify-between text-gray-600 dark:text-gray-300">
+                    <span>Tax ({taxRatePercent}%)</span>
+                    <span className="font-semibold text-gray-900 dark:text-white tabular-nums">
+                      {formatStorePrice(taxAmount, currency)}
+                    </span>
+                  </div>
+                )}
                 {discount > 0 && (
-                  <div className="flex justify-between text-[#074d1b] font-semibold">
+                  <div className="flex justify-between text-[#074d1b] dark:text-emerald-400 font-semibold">
                     <span>Discount ({appliedPromo})</span>
-                    <span className="tabular-nums">-Rs. {discount.toLocaleString()}</span>
+                    <span className="tabular-nums">-{formatStorePrice(discount, currency)}</span>
                   </div>
                 )}
               </div>
 
-              <div className="border-t border-gray-100 pt-4 flex items-center justify-between">
-                <span className="text-sm font-bold text-gray-900">Total</span>
-                <span className="text-xl font-extrabold text-[#074d1b] tabular-nums">
-                  Rs. {total.toLocaleString()}
+              <div className="border-t border-gray-100 dark:border-emerald-900 pt-4 flex items-center justify-between">
+                <span className="text-sm font-bold text-gray-900 dark:text-white">Total</span>
+                <span className="text-xl font-extrabold text-[#074d1b] dark:text-[#facc15] tabular-nums">
+                  {formatStorePrice(total, currency)}
                 </span>
               </div>
 
@@ -1401,7 +1572,7 @@ export function CartDrawer({
             animate={{ x: 0 }}
             exit={{ x: '100%' }}
             transition={{ duration: 0.32, ease: EASE_PREMIUM }}
-            className="w-full max-w-[420px] bg-white h-full shadow-2xl flex flex-col"
+            className="w-full max-w-[420px] bg-white dark:bg-[#0e1b14] dark:text-gray-100 h-full shadow-2xl flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
         {/* Header + 3-Tab Switcher */}
@@ -1488,7 +1659,7 @@ export function CartDrawer({
                 </div>
 
                 {/* Items + Promo Area */}
-                <div className="flex-1 overflow-y-auto p-4 space-y-3.5 bg-white">
+                <div className="flex-1 overflow-y-auto p-4 space-y-3.5 bg-white dark:bg-[#0e1b14]">
                   {items.length === 0 ? (
                     <div className="text-center py-14 px-4">
                       <div className="w-16 h-16 rounded-full bg-[#e8f5e3] text-[#074d1b] flex items-center justify-center mx-auto mb-4">
@@ -1661,29 +1832,37 @@ export function CartDrawer({
 
                 {/* Drawer Footer Totals + CTAs */}
                 {items.length > 0 && (
-                  <div className="p-5 border-t border-gray-200 bg-white space-y-3 shrink-0">
+                  <div className="p-5 border-t border-gray-200 dark:border-emerald-900 bg-white dark:bg-[#0b1610] space-y-3 shrink-0">
                     <div className="space-y-1.5 text-sm">
-                      <div className="flex justify-between text-gray-600 text-xs">
+                      <div className="flex justify-between text-gray-600 dark:text-gray-300 text-xs">
                         <span>Subtotal</span>
-                        <span className="font-semibold text-gray-900 tabular-nums">
-                          Rs. {subtotal.toLocaleString()}
+                        <span className="font-semibold text-gray-900 dark:text-white tabular-nums">
+                          {formatStorePrice(subtotal, currency)}
                         </span>
                       </div>
                       {discount > 0 && (
-                        <div className="flex justify-between text-[#074d1b] text-xs">
+                        <div className="flex justify-between text-[#074d1b] dark:text-emerald-400 text-xs">
                           <span>Discount ({appliedPromo})</span>
-                          <span className="font-semibold tabular-nums">- Rs. {discount.toLocaleString()}</span>
+                          <span className="font-semibold tabular-nums">- {formatStorePrice(discount, currency)}</span>
                         </div>
                       )}
-                      <div className="flex justify-between text-gray-600 text-xs">
+                      {taxAmount > 0 && (
+                        <div className="flex justify-between text-gray-600 dark:text-gray-300 text-xs">
+                          <span>Estimated Tax ({taxRatePercent}%)</span>
+                          <span className="font-semibold text-gray-900 dark:text-white tabular-nums">
+                            {formatStorePrice(taxAmount, currency)}
+                          </span>
+                        </div>
+                      )}
+                      <div className="flex justify-between text-gray-600 dark:text-gray-300 text-xs">
                         <span>Delivery Charges</span>
-                        <span className="font-semibold text-gray-900 tabular-nums">
-                          {deliveryFee === 0 ? 'FREE' : `Rs. ${deliveryFee.toLocaleString()}`}
+                        <span className="font-semibold text-gray-900 dark:text-white tabular-nums">
+                          {deliveryFee === 0 ? 'FREE' : formatStorePrice(deliveryFee, currency)}
                         </span>
                       </div>
-                      <div className="flex justify-between text-sm font-extrabold text-gray-900 pt-2 border-t border-gray-100">
+                      <div className="flex justify-between text-sm font-extrabold text-gray-900 dark:text-white pt-2 border-t border-gray-100 dark:border-emerald-900">
                         <span>Total Payable</span>
-                        <span className="text-[#054223] tabular-nums">Rs. {total.toLocaleString()}</span>
+                        <span className="text-[#054223] dark:text-[#facc15] tabular-nums">{formatStorePrice(total, currency)}</span>
                       </div>
                     </div>
 

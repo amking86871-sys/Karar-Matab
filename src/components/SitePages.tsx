@@ -34,6 +34,7 @@ import {
   UPCOMING_FORMULATIONS,
   BasketDeal,
   Product,
+  formatStorePrice,
 } from '../data/products';
 import { supabase } from '../lib/supabase';
 import {
@@ -142,20 +143,20 @@ function PageBreadcrumb({
   onBackHome: () => void;
 }) {
   return (
-    <div className="bg-white border-b border-gray-200">
+    <div className="bg-white dark:bg-[#0e1b14] border-b border-gray-200 dark:border-emerald-900">
       <div className="max-w-[980px] mx-auto px-4 py-3 flex items-center justify-between gap-3 text-xs">
-        <div className="flex items-center gap-2 text-gray-600">
+        <div className="flex items-center gap-2 text-gray-600 dark:text-gray-300">
           <button
             onClick={onBackHome}
-            className="inline-flex items-center gap-1.5 font-bold text-[#074d1b] hover:underline cursor-pointer"
+            className="inline-flex items-center gap-1.5 font-bold text-[#074d1b] dark:text-[#facc15] hover:underline cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4" />
             <span>Back to Home</span>
           </button>
-          <span className="text-gray-300">/</span>
-          <span className="font-bold text-gray-900">{title}</span>
+          <span className="text-gray-300 dark:text-emerald-800">/</span>
+          <span className="font-bold text-gray-900 dark:text-white">{title}</span>
         </div>
-        <span className="text-[11px] font-semibold text-[#054223] hidden sm:inline">
+        <span className="text-[11px] font-semibold text-[#054223] dark:text-emerald-300 hidden sm:inline">
           100% Pure Unani Herbal Care
         </span>
       </div>
@@ -165,6 +166,8 @@ function PageBreadcrumb({
 
 export function SitePages({
   page,
+  catalog = ALL_PRODUCTS,
+  currency = 'PKR',
   orders,
   user,
   onLogin,
@@ -178,6 +181,8 @@ export function SitePages({
   onOpenOnlineSend,
 }: {
   page: SitePageId;
+  catalog?: Product[];
+  currency?: 'PKR' | 'USD' | 'AED';
   orders: PlacedOrder[];
   user: { name: string; email: string } | null;
   onLogin: (user: { name: string; email: string }, token: string) => void;
@@ -213,6 +218,8 @@ export function SitePages({
 
   // Track order lookup
   const [trackInput, setTrackInput] = useState('');
+  const [remoteTrackedOrder, setRemoteTrackedOrder] = useState<PlacedOrder | null>(null);
+  const [trackingLookupBusy, setTrackingLookupBusy] = useState(false);
 
   // Contact form
   const [contactName, setContactName] = useState('');
@@ -250,15 +257,46 @@ export function SitePages({
     };
   }, [page, user]);
 
+  useEffect(() => {
+    if (page !== 'track') return;
+    const cleaned = trackInput.trim();
+    if (!cleaned) {
+      setRemoteTrackedOrder(null);
+      return;
+    }
+    const localHit = orders.find((o) => o.orderId.toLowerCase() === cleaned.toLowerCase());
+    if (localHit) {
+      setRemoteTrackedOrder(null);
+      return;
+    }
+    const timer = window.setTimeout(async () => {
+      setTrackingLookupBusy(true);
+      try {
+        const res = await fetch(`/api/orders/${encodeURIComponent(cleaned)}`);
+        if (res.ok) {
+          const data = (await res.json()) as { order?: PlacedOrder };
+          setRemoteTrackedOrder(data.order || null);
+        } else {
+          setRemoteTrackedOrder(null);
+        }
+      } catch {
+        setRemoteTrackedOrder(null);
+      } finally {
+        setTrackingLookupBusy(false);
+      }
+    }, 320);
+    return () => window.clearTimeout(timer);
+  }, [page, trackInput, orders]);
+
   const filteredRemedies = useMemo(() => {
     const base =
       remedyFilter === 'All'
-        ? ALL_PRODUCTS
-        : ALL_PRODUCTS.filter((p) => p.category === remedyFilter);
+        ? catalog
+        : catalog.filter((p) => p.category === remedyFilter);
     if (remedySort === 'asc') return [...base].sort((a, b) => a.price - b.price);
     if (remedySort === 'desc') return [...base].sort((a, b) => b.price - a.price);
     return base;
-  }, [remedyFilter, remedySort]);
+  }, [catalog, remedyFilter, remedySort]);
 
   const toggleBasketPick = (name: string) => {
     if (pickedItems.includes(name)) {
@@ -279,7 +317,7 @@ export function SitePages({
   /* ----------------------------- 1. REMEDIES PAGE ---------------------------- */
   if (page === 'remedies') {
     return (
-      <main className="flex-1 bg-[#f7f9f7]">
+      <main className="flex-1 bg-[#f7f9f7] dark:bg-[#0b1610]">
         <PageBreadcrumb title="All Herbal Remedies" onBackHome={onBackHome} />
         <section className="relative overflow-hidden bg-gradient-to-r from-[#043c22] via-[#074d1b] to-[#043c22] text-white py-6">
           <AmbientBotanicalBackdrop variant="hero" />
@@ -310,7 +348,7 @@ export function SitePages({
           </div>
         </section>
 
-        <section className="bg-[#fef4d0] border-b border-amber-200/70 py-3">
+        <section className="bg-[#fef4d0] dark:bg-[#142318] border-b border-amber-200/70 dark:border-emerald-900 py-3">
           <div className="max-w-[980px] mx-auto px-4 flex flex-wrap items-center gap-2">
             {['All', ...HEALTH_CATEGORIES.map((c) => c.name)].map((cat) => (
               <motion.button
@@ -321,7 +359,7 @@ export function SitePages({
                 className={`text-xs font-bold px-3 py-1.5 rounded-md transition-colors cursor-pointer ${
                   remedyFilter === cat
                     ? 'bg-[#074d1b] text-white'
-                    : 'bg-white text-gray-800 border border-amber-200 hover:border-[#074d1b]'
+                    : 'bg-white dark:bg-[#13241b] text-gray-800 dark:text-gray-100 border border-amber-200 dark:border-emerald-800 hover:border-[#074d1b]'
                 }`}
               >
                 {cat}
@@ -338,35 +376,35 @@ export function SitePages({
           >
             {filteredRemedies.map((product) => (
               <StaggerItem key={`rem-${product.id}`}>
-                <div className="herbal-card-hover relative bg-white rounded-xl border border-gray-200 hover:border-[#074d1b] p-3.5 pt-7 flex flex-col justify-between shadow-xs h-full">
+                <div className="herbal-card-hover relative bg-white dark:bg-[#13241b] rounded-xl border border-gray-200 dark:border-emerald-900/70 hover:border-[#074d1b] p-3.5 pt-7 flex flex-col justify-between shadow-xs h-full">
                   {product.badge && (
                     <span className="absolute top-2.5 left-2.5 bg-[#e61610] text-white text-[9px] font-bold px-2.5 py-0.5 rounded-full leading-none z-10">
                       {product.badge}
                     </span>
                   )}
                   <button onClick={() => onOpenProduct(product)} className="text-center cursor-pointer group">
-                    <div className="h-28 flex items-center justify-center bg-[#fafafa] rounded-lg p-2 mb-2.5 border border-gray-100 overflow-hidden">
+                    <div className="h-28 flex items-center justify-center bg-[#fafafa] dark:bg-[#0c1811] rounded-lg p-2 mb-2.5 border border-gray-100 dark:border-emerald-950 overflow-hidden">
                       <AnimatedImageReveal
                         src={product.image}
                         alt={product.name}
                         className="max-h-24 object-contain group-hover:scale-108 transition-transform duration-300"
                       />
                     </div>
-                    <p className="text-[10.5px] font-semibold text-[#074d1b]">{product.category}</p>
-                    <h2 className="text-sm font-bold text-gray-900 mt-0.5 leading-snug group-hover:text-[#074d1b] transition-colors">
+                    <p className="text-[10.5px] font-semibold text-[#074d1b] dark:text-emerald-400">{product.category}</p>
+                    <h2 className="text-sm font-bold text-gray-900 dark:text-white mt-0.5 leading-snug group-hover:text-[#074d1b] dark:group-hover:text-[#facc15] transition-colors">
                       {product.name}
                     </h2>
-                    {product.subtitle && <p className="text-xs text-gray-500">{product.subtitle}</p>}
+                    {product.subtitle && <p className="text-xs text-gray-500 dark:text-gray-400">{product.subtitle}</p>}
                   </button>
-                  <div className="mt-3 pt-2.5 border-t border-gray-100">
+                  <div className="mt-3 pt-2.5 border-t border-gray-100 dark:border-emerald-900/60">
                     <div className="flex items-baseline justify-center gap-2 mb-2 tabular-nums">
                       {product.originalPrice && (
                         <span className="text-xs text-gray-400 line-through">
-                          Rs. {product.originalPrice.toLocaleString()}
+                          {formatStorePrice(product.originalPrice, currency)}
                         </span>
                       )}
-                      <span className="text-base font-extrabold text-[#054223]">
-                        PKR {product.price.toLocaleString()}
+                      <span className="text-base font-extrabold text-[#054223] dark:text-emerald-300">
+                        {formatStorePrice(product.price, currency)}
                       </span>
                     </div>
                     <motion.button
@@ -709,9 +747,23 @@ export function SitePages({
                 </motion.div>
               ) : (
                 <form
-                  onSubmit={(e) => {
+                  onSubmit={async (e) => {
                     e.preventDefault();
                     if (!consultName.trim() || !consultPhone.trim()) return;
+                    try {
+                      await fetch('/api/consultations', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                          name: consultName.trim(),
+                          phone: consultPhone.trim(),
+                          concern: consultConcern,
+                          notes: consultNotes.trim(),
+                        }),
+                      });
+                    } catch {
+                      // allow UI confirmation if offline
+                    }
                     setConsultDone(true);
                   }}
                   className="space-y-4"
@@ -850,7 +902,7 @@ export function SitePages({
         <ScrollRevealSection className="py-7">
           <StaggerGrid className="max-w-[980px] mx-auto px-4 grid md:grid-cols-2 gap-5" stagger={0.07}>
             {BLOG_ARTICLES.map((post) => {
-              const related = ALL_PRODUCTS.find((p) => p.id === post.relatedProductId);
+              const related = catalog.find((p) => p.id === post.relatedProductId) || ALL_PRODUCTS.find((p) => p.id === post.relatedProductId);
               const isExpanded = expandedBlogId === post.id;
               return (
                 <StaggerItem key={post.id}>
@@ -925,18 +977,19 @@ export function SitePages({
   if (page === 'track') {
     const matched =
       orders.find((o) => o.orderId.toLowerCase() === trackInput.trim().toLowerCase()) ||
+      remoteTrackedOrder ||
       (trackInput.trim() === '' && orders.length > 0 ? orders[0] : null);
 
     return (
-      <main className="flex-1 bg-[#f7f9f7]">
+      <main className="flex-1 bg-[#f7f9f7] dark:bg-[#0b1610]">
         <PageBreadcrumb title="Track Your Order" onBackHome={onBackHome} />
         <ScrollRevealSection className="py-8">
           <div className="max-w-[720px] mx-auto px-4 space-y-5">
-            <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-xs">
-              <h1 className="font-display font-extrabold text-xl text-[#054223] mb-1">
+            <div className="bg-white dark:bg-[#13241b] rounded-2xl border border-gray-200 dark:border-emerald-900 p-6 shadow-xs">
+              <h1 className="font-display font-extrabold text-xl text-[#054223] dark:text-white mb-1">
                 <MaskedTextReveal>Track Your Karar Matab Order</MaskedTextReveal>
               </h1>
-              <p className="text-xs text-gray-600 mb-4">
+              <p className="text-xs text-gray-600 dark:text-gray-300 mb-4">
                 Enter your Order ID (e.g. KM-2026-XXXX) to check packing and Cash on Delivery dispatch status.
               </p>
               <div className="flex gap-2">
@@ -944,7 +997,7 @@ export function SitePages({
                   value={trackInput}
                   onChange={(e) => setTrackInput(e.target.value)}
                   placeholder="Enter your Order ID..."
-                  className="flex-1 px-3.5 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:border-[#074d1b]"
+                  className="flex-1 px-3.5 py-2 text-sm border border-gray-300 dark:border-emerald-800 rounded-lg bg-white dark:bg-[#0b1610] text-gray-900 dark:text-white focus:outline-none focus:border-[#074d1b]"
                 />
                 <motion.button
                   whileHover={{ scale: 1.02 }}
@@ -956,10 +1009,16 @@ export function SitePages({
                 </motion.button>
               </div>
 
+              {trackingLookupBusy && (
+                <p className="text-xs text-[#074d1b] dark:text-[#facc15] mt-3 font-semibold">
+                  Searching SQLite order ledger...
+                </p>
+              )}
+
               {matched ? (
-                <div className="mt-5 p-4 rounded-xl bg-[#f3fbf1] border border-[#c7e8bd] space-y-3">
+                <div className="mt-5 p-4 rounded-xl bg-[#f3fbf1] dark:bg-[#0e1e15] border border-[#c7e8bd] dark:border-emerald-800 space-y-3">
                   <div className="flex items-center justify-between">
-                    <span className="font-bold text-sm text-[#054223] flex items-center gap-1.5">
+                    <span className="font-bold text-sm text-[#054223] dark:text-[#facc15] flex items-center gap-1.5">
                       <PackageCheck className="w-4 h-4" />
                       {matched.orderId}
                     </span>
@@ -967,18 +1026,18 @@ export function SitePages({
                       {matched.status}
                     </span>
                   </div>
-                  <p className="text-xs text-gray-700">
+                  <p className="text-xs text-gray-700 dark:text-gray-300">
                     <strong>Customer:</strong> {matched.customerName} ({matched.phone}) · {matched.city}
                   </p>
-                  <p className="text-xs text-gray-700">
+                  <p className="text-xs text-gray-700 dark:text-gray-300">
                     <strong>Address:</strong> {matched.address}
                   </p>
-                  <p className="text-sm font-extrabold text-[#054223] tabular-nums">
-                    Total Payable (Cash on Delivery): PKR {matched.total.toLocaleString()}
+                  <p className="text-sm font-extrabold text-[#054223] dark:text-emerald-300 tabular-nums">
+                    Total Payable: {formatStorePrice(matched.total, currency)}
                   </p>
                 </div>
               ) : (
-                <div className="mt-5 p-4 rounded-xl bg-[#fef4d0]/70 border border-amber-200 text-xs text-gray-700">
+                <div className="mt-5 p-4 rounded-xl bg-[#fef4d0]/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-xs text-gray-700 dark:text-amber-100">
                   No orders found matching that ID yet. Place an order through your shopping basket to generate a live tracking number!
                 </div>
               )}
