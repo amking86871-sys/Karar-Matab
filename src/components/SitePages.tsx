@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
 import {
   ArrowLeft,
   CheckCircle2,
@@ -35,7 +36,21 @@ import {
   Product,
 } from '../data/products';
 import { supabase } from '../lib/supabase';
-import { PlacedOrder, buildWhatsAppOrderUrl } from './StoreModals';
+import {
+  OnlineOrderContext,
+  PlacedOrder,
+  buildWhatsAppOrderUrl,
+  launchWhatsAppLink,
+} from './StoreModals';
+import {
+  AmbientBotanicalBackdrop,
+  AnimatedImageReveal,
+  EASE_PREMIUM,
+  MaskedTextReveal,
+  ScrollRevealSection,
+  StaggerGrid,
+  StaggerItem,
+} from './MotionPrimitives';
 
 export type SitePageId =
   | 'remedies'
@@ -160,6 +175,7 @@ export function SitePages({
   onOpenProduct,
   onAddToCart,
   onAddCustomBasket,
+  onOpenOnlineSend,
 }: {
   page: SitePageId;
   orders: PlacedOrder[];
@@ -172,6 +188,7 @@ export function SitePages({
   onOpenProduct: (product: Product) => void;
   onAddToCart: (product: Product) => void;
   onAddCustomBasket: (basket: BasketDeal, selectedNames: string[], discountedPrice: number) => void;
+  onOpenOnlineSend?: (ctx: OnlineOrderContext) => void;
 }) {
   // Remedies page state
   const [remedyFilter, setRemedyFilter] = useState<string>('All');
@@ -264,14 +281,15 @@ export function SitePages({
     return (
       <main className="flex-1 bg-[#f7f9f7]">
         <PageBreadcrumb title="All Herbal Remedies" onBackHome={onBackHome} />
-        <section className="bg-gradient-to-r from-[#043c22] via-[#074d1b] to-[#043c22] text-white py-6">
-          <div className="max-w-[980px] mx-auto px-4 flex flex-wrap items-center justify-between gap-4">
+        <section className="relative overflow-hidden bg-gradient-to-r from-[#043c22] via-[#074d1b] to-[#043c22] text-white py-6">
+          <AmbientBotanicalBackdrop variant="hero" />
+          <div className="max-w-[980px] mx-auto px-4 flex flex-wrap items-center justify-between gap-4 relative z-10">
             <div>
               <span className="inline-block bg-[#e61610] text-white text-[10px] font-bold px-2.5 py-0.5 rounded-full mb-1.5">
                 HOT FORMULATIONS
               </span>
               <h1 className="font-display font-extrabold text-2xl sm:text-3xl">
-                Complete Unani Herbal Remedies Catalog
+                <MaskedTextReveal>Complete Unani Herbal Remedies Catalog</MaskedTextReveal>
               </h1>
               <p className="text-xs sm:text-sm text-green-100 mt-1">
                 Browse every pure herbal resin, powder, capsule, syrup, and oil prepared at Karar Matab.
@@ -295,8 +313,10 @@ export function SitePages({
         <section className="bg-[#fef4d0] border-b border-amber-200/70 py-3">
           <div className="max-w-[980px] mx-auto px-4 flex flex-wrap items-center gap-2">
             {['All', ...HEALTH_CATEGORIES.map((c) => c.name)].map((cat) => (
-              <button
+              <motion.button
                 key={cat}
+                whileHover={{ y: -1 }}
+                whileTap={{ scale: 0.96 }}
                 onClick={() => setRemedyFilter(cat)}
                 className={`text-xs font-bold px-3 py-1.5 rounded-md transition-colors cursor-pointer ${
                   remedyFilter === cat
@@ -305,54 +325,65 @@ export function SitePages({
                 }`}
               >
                 {cat}
-              </button>
+              </motion.button>
             ))}
           </div>
         </section>
 
-        <section className="py-7">
-          <div className="max-w-[980px] mx-auto px-4 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
+        <ScrollRevealSection className="py-7">
+          <StaggerGrid
+            key={`rem-${remedyFilter}-${remedySort}`}
+            className="max-w-[980px] mx-auto px-4 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4"
+            stagger={0.04}
+          >
             {filteredRemedies.map((product) => (
-              <div
-                key={`rem-${product.id}`}
-                className="relative bg-white rounded-xl border border-gray-200 hover:border-[#074d1b] p-3.5 pt-7 flex flex-col justify-between shadow-xs transition-all hover:-translate-y-0.5 hover:shadow-md"
-              >
-                {product.badge && (
-                  <span className="absolute top-2.5 left-2.5 bg-[#e61610] text-white text-[9px] font-bold px-2.5 py-0.5 rounded-full leading-none">
-                    {product.badge}
-                  </span>
-                )}
-                <button onClick={() => onOpenProduct(product)} className="text-center cursor-pointer">
-                  <div className="h-28 flex items-center justify-center bg-[#fafafa] rounded-lg p-2 mb-2.5 border border-gray-100">
-                    <img src={product.image} alt={product.name} className="max-h-24 object-contain" />
-                  </div>
-                  <p className="text-[10.5px] font-semibold text-[#074d1b]">{product.category}</p>
-                  <h2 className="text-sm font-bold text-gray-900 mt-0.5 leading-snug">{product.name}</h2>
-                  {product.subtitle && <p className="text-xs text-gray-500">{product.subtitle}</p>}
-                </button>
-                <div className="mt-3 pt-2.5 border-t border-gray-100">
-                  <div className="flex items-baseline justify-center gap-2 mb-2 tabular-nums">
-                    {product.originalPrice && (
-                      <span className="text-xs text-gray-400 line-through">
-                        Rs. {product.originalPrice.toLocaleString()}
-                      </span>
-                    )}
-                    <span className="text-base font-extrabold text-[#054223]">
-                      PKR {product.price.toLocaleString()}
+              <StaggerItem key={`rem-${product.id}`}>
+                <div className="herbal-card-hover relative bg-white rounded-xl border border-gray-200 hover:border-[#074d1b] p-3.5 pt-7 flex flex-col justify-between shadow-xs h-full">
+                  {product.badge && (
+                    <span className="absolute top-2.5 left-2.5 bg-[#e61610] text-white text-[9px] font-bold px-2.5 py-0.5 rounded-full leading-none z-10">
+                      {product.badge}
                     </span>
-                  </div>
-                  <button
-                    onClick={() => onAddToCart(product)}
-                    className="w-full bg-[#074d1b] hover:bg-[#053b14] text-white text-xs font-bold py-2 rounded-md flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <ShoppingCart className="w-3.5 h-3.5" />
-                    <span>Add to Cart</span>
+                  )}
+                  <button onClick={() => onOpenProduct(product)} className="text-center cursor-pointer group">
+                    <div className="h-28 flex items-center justify-center bg-[#fafafa] rounded-lg p-2 mb-2.5 border border-gray-100 overflow-hidden">
+                      <AnimatedImageReveal
+                        src={product.image}
+                        alt={product.name}
+                        className="max-h-24 object-contain group-hover:scale-108 transition-transform duration-300"
+                      />
+                    </div>
+                    <p className="text-[10.5px] font-semibold text-[#074d1b]">{product.category}</p>
+                    <h2 className="text-sm font-bold text-gray-900 mt-0.5 leading-snug group-hover:text-[#074d1b] transition-colors">
+                      {product.name}
+                    </h2>
+                    {product.subtitle && <p className="text-xs text-gray-500">{product.subtitle}</p>}
                   </button>
+                  <div className="mt-3 pt-2.5 border-t border-gray-100">
+                    <div className="flex items-baseline justify-center gap-2 mb-2 tabular-nums">
+                      {product.originalPrice && (
+                        <span className="text-xs text-gray-400 line-through">
+                          Rs. {product.originalPrice.toLocaleString()}
+                        </span>
+                      )}
+                      <span className="text-base font-extrabold text-[#054223]">
+                        PKR {product.price.toLocaleString()}
+                      </span>
+                    </div>
+                    <motion.button
+                      whileHover={{ scale: 1.02 }}
+                      whileTap={{ scale: 0.96 }}
+                      onClick={() => onAddToCart(product)}
+                      className="btn-sheen w-full bg-[#074d1b] hover:bg-[#053b14] text-white text-xs font-bold py-2 rounded-md flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <ShoppingCart className="w-3.5 h-3.5" />
+                      <span>Add to Cart</span>
+                    </motion.button>
+                  </div>
                 </div>
-              </div>
+              </StaggerItem>
             ))}
-          </div>
-        </section>
+          </StaggerGrid>
+        </ScrollRevealSection>
       </main>
     );
   }
@@ -362,115 +393,135 @@ export function SitePages({
     return (
       <main className="flex-1 bg-[#fdf4d1]">
         <PageBreadcrumb title="Combo & Super Deals (Save Up to 50%)" onBackHome={onBackHome} />
-        <section className="bg-gradient-to-r from-[#043c22] via-[#074d1b] to-[#043c22] text-white py-6">
-          <div className="max-w-[980px] mx-auto px-4 flex flex-wrap items-center justify-between gap-4">
+        <section className="relative overflow-hidden bg-gradient-to-r from-[#043c22] via-[#074d1b] to-[#043c22] text-white py-6">
+          <AmbientBotanicalBackdrop variant="hero" />
+          <div className="max-w-[980px] mx-auto px-4 flex flex-wrap items-center justify-between gap-4 relative z-10">
             <div>
               <span className="inline-block bg-[#facc15] text-[#142611] text-[10px] font-extrabold px-2.5 py-0.5 rounded-full mb-1.5">
                 SAVE 30% TO 50%
               </span>
               <h1 className="font-display font-extrabold text-2xl sm:text-3xl">
-                Karar Matab Combo Deals &amp; Flash Offers
+                <MaskedTextReveal>Karar Matab Combo Deals &amp; Flash Offers</MaskedTextReveal>
               </h1>
               <p className="text-xs sm:text-sm text-green-100 mt-1">
                 Bundle packs, super savings, and limited-time flash offers with Free Delivery over Rs. 2,000.
               </p>
             </div>
-            <button
+            <motion.button
+              whileHover={{ scale: 1.03 }}
+              whileTap={{ scale: 0.96 }}
               onClick={() => onNavigatePage('baskets')}
-              className="bg-[#dcb555] hover:bg-[#e5bf60] text-[#1c2312] font-bold text-xs px-4 py-2.5 rounded-md cursor-pointer"
+              className="btn-sheen bg-[#dcb555] hover:bg-[#e5bf60] text-[#1c2312] font-bold text-xs px-4 py-2.5 rounded-md cursor-pointer"
             >
               Build Your Custom 3-Piece Basket →
-            </button>
+            </motion.button>
           </div>
         </section>
 
-        <section className="py-6">
+        <ScrollRevealSection className="py-6">
           <div className="max-w-[980px] mx-auto px-4 space-y-6">
             <div>
               <div className="flex items-center justify-between mb-3">
                 <h2 className="font-display font-extrabold text-lg text-gray-900">
-                  Bundle Deals (Save Rs. 1,000+)
+                  <MaskedTextReveal>Bundle Deals (Save Rs. 1,000+)</MaskedTextReveal>
                 </h2>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <StaggerGrid className="grid grid-cols-1 md:grid-cols-3 gap-4" stagger={0.06}>
                 {BUNDLE_DEALS.map((bundle) => (
-                  <div key={bundle.id} className="bg-white rounded-xl border border-amber-200 p-4 flex flex-col justify-between shadow-xs">
-                    <button onClick={() => onOpenProduct(bundle)} className="text-left cursor-pointer">
-                      <div className="h-32 bg-[#fafafa] rounded-lg border border-gray-100 flex items-center justify-center p-2 mb-3">
-                        <img src={bundle.image} alt={bundle.name} className="max-h-28 object-contain" />
-                      </div>
-                      <div className="flex items-center gap-1 text-xs mb-1">
-                        {[...Array(5)].map((_, i) => (
-                          <Star key={i} className="w-3.5 h-3.5 fill-[#f59e0b] text-[#f59e0b]" />
-                        ))}
-                        <span className="text-gray-600 ml-1 tabular-nums">({bundle.rating?.toFixed(1)})</span>
-                      </div>
-                      <h3 className="font-bold text-sm text-gray-900">{bundle.name}</h3>
-                      <p className="text-xs text-gray-600 mt-1">{bundle.description}</p>
-                    </button>
-                    <div className="mt-3 pt-3 border-t border-gray-100 flex items-center justify-between">
-                      <div className="tabular-nums">
-                        {bundle.originalPrice && (
-                          <span className="text-xs text-gray-400 line-through mr-1.5">
-                            Rs. {bundle.originalPrice.toLocaleString()}
-                          </span>
-                        )}
-                        <span className="font-extrabold text-base text-[#054223]">
-                          PKR {bundle.price.toLocaleString()}
-                        </span>
-                      </div>
-                      <button
-                        onClick={() => onAddToCart(bundle)}
-                        className="bg-[#074d1b] hover:bg-[#053b14] text-white text-xs font-bold px-3.5 py-2 rounded-md cursor-pointer"
-                      >
-                        Add Bundle
+                  <StaggerItem key={bundle.id}>
+                    <div className="herbal-card-hover bg-white rounded-xl border border-amber-200 hover:border-[#074d1b]/60 p-4 flex flex-col justify-between shadow-xs h-full">
+                      <button onClick={() => onOpenProduct(bundle)} className="text-left cursor-pointer group">
+                        <div className="h-32 bg-[#fafafa] rounded-lg border border-gray-100 flex items-center justify-center p-2 mb-3 overflow-hidden">
+                          <AnimatedImageReveal
+                            src={bundle.image}
+                            alt={bundle.name}
+                            className="max-h-28 object-contain group-hover:scale-108 transition-transform duration-300"
+                          />
+                        </div>
+                        <div className="flex items-center gap-1 text-xs mb-1">
+                          {[...Array(5)].map((_, i) => (
+                            <Star key={i} className="w-3.5 h-3.5 fill-[#f59e0b] text-[#f59e0b]" />
+                          ))}
+                          <span className="text-gray-600 ml-1 tabular-nums">({bundle.rating?.toFixed(1)})</span>
+                        </div>
+                        <h3 className="font-bold text-sm text-gray-900 group-hover:text-[#074d1b] transition-colors">
+                          {bundle.name}
+                        </h3>
+                        <p className="text-xs text-gray-600 mt-1">{bundle.description}</p>
                       </button>
+                      <div className="mt-3 pt-3 border-t border-gray-100 flex items-center justify-between">
+                        <div className="tabular-nums">
+                          {bundle.originalPrice && (
+                            <span className="text-xs text-gray-400 line-through mr-1.5">
+                              Rs. {bundle.originalPrice.toLocaleString()}
+                            </span>
+                          )}
+                          <span className="font-extrabold text-base text-[#054223]">
+                            PKR {bundle.price.toLocaleString()}
+                          </span>
+                        </div>
+                        <motion.button
+                          whileHover={{ scale: 1.03 }}
+                          whileTap={{ scale: 0.96 }}
+                          onClick={() => onAddToCart(bundle)}
+                          className="btn-sheen bg-[#074d1b] hover:bg-[#053b14] text-white text-xs font-bold px-3.5 py-2 rounded-md cursor-pointer"
+                        >
+                          Add Bundle
+                        </motion.button>
+                      </div>
                     </div>
-                  </div>
+                  </StaggerItem>
                 ))}
-              </div>
+              </StaggerGrid>
             </div>
 
             <div>
               <h2 className="font-display font-extrabold text-lg text-gray-900 mb-3">
-                Super Deals &amp; Flash Offers
+                <MaskedTextReveal>Super Deals &amp; Flash Offers</MaskedTextReveal>
               </h2>
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+              <StaggerGrid className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3" stagger={0.04}>
                 {[...SUPER_DEALS, ...FLASH_OFFER_PRODUCTS].map((deal) => (
-                  <div
-                    key={`deal-${deal.id}`}
-                    className="relative bg-white rounded-xl border border-amber-200 p-3 pt-6 flex flex-col justify-between text-center shadow-xs"
-                  >
-                    <span className="absolute top-2 left-2 bg-[#e61610] text-white text-[9px] font-bold px-2 py-0.5 rounded-full">
-                      {deal.badge || 'OFFER'}
-                    </span>
-                    <button onClick={() => onOpenProduct(deal)} className="cursor-pointer">
-                      <img src={deal.image} alt={deal.name} className="h-20 object-contain mx-auto mb-2" />
-                      <h3 className="text-xs font-bold text-gray-900 leading-tight">{deal.name}</h3>
-                      {deal.subtitle && <p className="text-[11px] text-gray-500">{deal.subtitle}</p>}
-                    </button>
-                    <div className="mt-2">
-                      <p className="text-xs tabular-nums mb-2">
-                        {deal.originalPrice && (
-                          <span className="text-gray-400 line-through mr-1">
-                            Rs. {deal.originalPrice.toLocaleString()}
-                          </span>
-                        )}
-                        <strong className="text-[#054223]">PKR {deal.price.toLocaleString()}</strong>
-                      </p>
-                      <button
-                        onClick={() => onAddToCart(deal)}
-                        className="w-full bg-[#074d1b] hover:bg-[#053b14] text-white text-xs font-bold py-1.5 rounded-md cursor-pointer"
-                      >
-                        Add to Cart
+                  <StaggerItem key={`deal-${deal.id}`}>
+                    <div className="herbal-card-hover relative bg-white rounded-xl border border-amber-200 hover:border-[#074d1b]/60 p-3 pt-6 flex flex-col justify-between text-center shadow-xs h-full">
+                      <span className="absolute top-2 left-2 bg-[#e61610] text-white text-[9px] font-bold px-2 py-0.5 rounded-full z-10">
+                        {deal.badge || 'OFFER'}
+                      </span>
+                      <button onClick={() => onOpenProduct(deal)} className="cursor-pointer group">
+                        <AnimatedImageReveal
+                          src={deal.image}
+                          alt={deal.name}
+                          className="h-20 object-contain mx-auto mb-2 group-hover:scale-108 transition-transform duration-300"
+                        />
+                        <h3 className="text-xs font-bold text-gray-900 leading-tight group-hover:text-[#074d1b] transition-colors">
+                          {deal.name}
+                        </h3>
+                        {deal.subtitle && <p className="text-[11px] text-gray-500">{deal.subtitle}</p>}
                       </button>
+                      <div className="mt-2">
+                        <p className="text-xs tabular-nums mb-2">
+                          {deal.originalPrice && (
+                            <span className="text-gray-400 line-through mr-1">
+                              Rs. {deal.originalPrice.toLocaleString()}
+                            </span>
+                          )}
+                          <strong className="text-[#054223]">PKR {deal.price.toLocaleString()}</strong>
+                        </p>
+                        <motion.button
+                          whileHover={{ scale: 1.02 }}
+                          whileTap={{ scale: 0.96 }}
+                          onClick={() => onAddToCart(deal)}
+                          className="btn-sheen w-full bg-[#074d1b] hover:bg-[#053b14] text-white text-xs font-bold py-1.5 rounded-md cursor-pointer"
+                        >
+                          Add to Cart
+                        </motion.button>
+                      </div>
                     </div>
-                  </div>
+                  </StaggerItem>
                 ))}
-              </div>
+              </StaggerGrid>
             </div>
           </div>
-        </section>
+        </ScrollRevealSection>
       </main>
     );
   }
@@ -480,13 +531,14 @@ export function SitePages({
     return (
       <main className="flex-1 bg-[#e5f5df]">
         <PageBreadcrumb title="Custom Herbal Baskets (Pick Any 3 & Save 30%)" onBackHome={onBackHome} />
-        <section className="bg-gradient-to-r from-[#043c22] via-[#074d1b] to-[#043c22] text-white py-6">
-          <div className="max-w-[980px] mx-auto px-4">
+        <section className="relative overflow-hidden bg-gradient-to-r from-[#043c22] via-[#074d1b] to-[#043c22] text-white py-6">
+          <AmbientBotanicalBackdrop variant="hero" />
+          <div className="max-w-[980px] mx-auto px-4 relative z-10">
             <span className="inline-block bg-[#dcb555] text-[#1c2312] text-[10px] font-extrabold px-2.5 py-0.5 rounded-full mb-1.5">
               BUILD YOURS · SAVE 30%
             </span>
             <h1 className="font-display font-extrabold text-2xl sm:text-3xl">
-              Build Your Custom 3-Piece Herbal Basket
+              <MaskedTextReveal>Build Your Custom 3-Piece Herbal Basket</MaskedTextReveal>
             </h1>
             <p className="text-xs sm:text-sm text-green-100 mt-1">
               Select any 3 pure Unani products below to unlock an instant 30% discount, or add a ready-made care basket.
@@ -494,7 +546,7 @@ export function SitePages({
           </div>
         </section>
 
-        <section className="py-6">
+        <ScrollRevealSection className="py-6">
           <div className="max-w-[980px] mx-auto px-4 space-y-6">
             {/* Interactive 3-Item Picker */}
             <div className="bg-white rounded-2xl border border-[#b5dcb0] p-5 shadow-xs">
@@ -517,7 +569,9 @@ export function SitePages({
                       <span className="text-xs text-[#e61610]">(30% OFF)</span>
                     </p>
                   </div>
-                  <button
+                  <motion.button
+                    whileHover={{ scale: 1.03 }}
+                    whileTap={{ scale: 0.96 }}
                     disabled={pickedItems.length !== 3}
                     onClick={() =>
                       onAddCustomBasket(
@@ -526,75 +580,79 @@ export function SitePages({
                         customDiscounted
                       )
                     }
-                    className="bg-[#074d1b] hover:bg-[#053b14] disabled:opacity-40 text-white text-xs font-bold px-4 py-2.5 rounded-md cursor-pointer"
+                    className="btn-sheen bg-[#074d1b] hover:bg-[#053b14] disabled:opacity-40 text-white text-xs font-bold px-4 py-2.5 rounded-md cursor-pointer"
                   >
                     Add Custom Basket to Cart
-                  </button>
+                  </motion.button>
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+              <StaggerGrid className="grid grid-cols-2 sm:grid-cols-5 gap-3" stagger={0.04}>
                 {BASKET_PICK_OPTIONS.map((opt) => {
                   const active = pickedItems.includes(opt.name);
                   return (
-                    <button
-                      key={opt.id}
-                      onClick={() => toggleBasketPick(opt.name)}
-                      className={`p-3 rounded-xl border text-center flex flex-col items-center transition-all cursor-pointer ${
-                        active
-                          ? 'bg-[#e9f8e6] border-[#074d1b] ring-2 ring-[#074d1b]/30'
-                          : 'bg-white border-gray-200 hover:border-[#074d1b]'
-                      }`}
-                    >
-                      <img src={opt.image} alt={opt.name} className="h-14 object-contain mb-2" />
-                      <span className="text-xs font-bold text-gray-900">{opt.name}</span>
-                      <span className="text-[11px] text-gray-500 tabular-nums">
-                        PKR {opt.price.toLocaleString()}
-                      </span>
-                      <span
-                        className={`mt-1.5 text-[10px] font-bold px-2.5 py-0.5 rounded-full ${
-                          active ? 'bg-[#074d1b] text-white' : 'bg-gray-100 text-gray-700'
+                    <StaggerItem key={opt.id}>
+                      <motion.button
+                        whileHover={{ y: -3 }}
+                        whileTap={{ scale: 0.96 }}
+                        onClick={() => toggleBasketPick(opt.name)}
+                        className={`w-full h-full p-3 rounded-xl border text-center flex flex-col items-center transition-all cursor-pointer ${
+                          active
+                            ? 'bg-[#e9f8e6] border-[#074d1b] ring-2 ring-[#074d1b]/30'
+                            : 'bg-white border-gray-200 hover:border-[#074d1b]'
                         }`}
                       >
-                        {active ? 'Selected ✓' : 'Select'}
-                      </span>
-                    </button>
+                        <img src={opt.image} alt={opt.name} className="h-14 object-contain mb-2" />
+                        <span className="text-xs font-bold text-gray-900">{opt.name}</span>
+                        <span className="text-[11px] text-gray-500 tabular-nums">
+                          PKR {opt.price.toLocaleString()}
+                        </span>
+                        <span
+                          className={`mt-1.5 text-[10px] font-bold px-2.5 py-0.5 rounded-full ${
+                            active ? 'bg-[#074d1b] text-white' : 'bg-gray-100 text-gray-700'
+                          }`}
+                        >
+                          {active ? 'Selected ✓' : 'Select'}
+                        </span>
+                      </motion.button>
+                    </StaggerItem>
                   );
                 })}
-              </div>
+              </StaggerGrid>
             </div>
 
             {/* Ready-made Preset Baskets */}
             <div>
               <h2 className="font-display font-extrabold text-base text-[#054223] mb-3">
-                Or Choose a Pre-Curated 3-Piece Basket
+                <MaskedTextReveal>Or Choose a Pre-Curated 3-Piece Basket</MaskedTextReveal>
               </h2>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <StaggerGrid className="grid grid-cols-1 md:grid-cols-3 gap-4" stagger={0.06}>
                 {CUSTOM_BASKETS.map((basket) => (
-                  <div
-                    key={basket.id}
-                    className="bg-[#fbf5e0] rounded-xl border border-[#b5dcb0] p-4 flex flex-col items-center text-center"
-                  >
-                    <img src={basket.image} alt={basket.name} className="h-20 object-contain mb-2" />
-                    <h3 className="font-bold text-sm text-gray-900">{basket.name}</h3>
-                    <p className="text-xs text-gray-600 mt-1">{basket.description}</p>
-                    <p className="text-base font-extrabold text-[#054223] my-2 tabular-nums">
-                      Rs. {basket.price.toLocaleString()}
-                    </p>
-                    <button
-                      onClick={() =>
-                        onAddCustomBasket(basket, basket.defaultItems, basket.price)
-                      }
-                      className="w-full bg-[#074d1b] hover:bg-[#053b14] text-white text-xs font-bold py-2 rounded-md cursor-pointer"
-                    >
-                      Add This Basket to Cart
-                    </button>
-                  </div>
+                  <StaggerItem key={basket.id}>
+                    <div className="herbal-card-hover bg-[#fbf5e0] rounded-xl border border-[#b5dcb0] p-4 flex flex-col items-center text-center h-full justify-between">
+                      <AnimatedImageReveal src={basket.image} alt={basket.name} className="h-20 object-contain mb-2" />
+                      <h3 className="font-bold text-sm text-gray-900">{basket.name}</h3>
+                      <p className="text-xs text-gray-600 mt-1">{basket.description}</p>
+                      <p className="text-base font-extrabold text-[#054223] my-2 tabular-nums">
+                        Rs. {basket.price.toLocaleString()}
+                      </p>
+                      <motion.button
+                        whileHover={{ scale: 1.02 }}
+                        whileTap={{ scale: 0.96 }}
+                        onClick={() =>
+                          onAddCustomBasket(basket, basket.defaultItems, basket.price)
+                        }
+                        className="btn-sheen w-full bg-[#074d1b] hover:bg-[#053b14] text-white text-xs font-bold py-2 rounded-md cursor-pointer"
+                      >
+                        Add This Basket to Cart
+                      </motion.button>
+                    </div>
+                  </StaggerItem>
                 ))}
-              </div>
+              </StaggerGrid>
             </div>
           </div>
-        </section>
+        </ScrollRevealSection>
       </main>
     );
   }
@@ -604,13 +662,14 @@ export function SitePages({
     return (
       <main className="flex-1 bg-[#f7f9f7]">
         <PageBreadcrumb title="Free Hakeem Consultation" onBackHome={onBackHome} />
-        <section className="bg-gradient-to-r from-[#043c22] via-[#074d1b] to-[#043c22] text-white py-7">
-          <div className="max-w-[980px] mx-auto px-4">
+        <section className="relative overflow-hidden bg-gradient-to-r from-[#043c22] via-[#074d1b] to-[#043c22] text-white py-7">
+          <AmbientBotanicalBackdrop variant="hero" />
+          <div className="max-w-[980px] mx-auto px-4 relative z-10">
             <span className="inline-block bg-[#a3cf62] text-[#0b2e13] text-[10px] font-extrabold px-2.5 py-0.5 rounded-full mb-1.5">
               100% FREE CONSULTATION
             </span>
             <h1 className="font-display font-extrabold text-2xl sm:text-3xl">
-              Speak With a Senior Karar Matab Hakeem
+              <MaskedTextReveal>Speak With a Senior Karar Matab Hakeem</MaskedTextReveal>
             </h1>
             <p className="text-xs sm:text-sm text-green-100 mt-1">
               Get personalized Unani Mizaj assessment, herbal dosage guidance, and custom remedy plans.
@@ -618,29 +677,36 @@ export function SitePages({
           </div>
         </section>
 
-        <section className="py-7">
+        <ScrollRevealSection className="py-7">
           <div className="max-w-[980px] mx-auto px-4 grid md:grid-cols-2 gap-6 items-start">
             <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-xs">
               {consultDone ? (
-                <div className="text-center py-6 space-y-3">
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.96 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  transition={{ duration: 0.35, ease: EASE_PREMIUM }}
+                  className="text-center py-6 space-y-3"
+                >
                   <CheckCircle2 className="w-12 h-12 text-[#19b34a] mx-auto" />
                   <h2 className="font-bold text-lg text-gray-900">Consultation Booked!</h2>
                   <p className="text-sm text-gray-600">
                     Thank you, <strong>{consultName}</strong>. Our Hakeem desk will reach out on{' '}
                     <strong>{consultPhone}</strong> for <strong>{consultConcern}</strong> within 2 hours.
                   </p>
-                  <button
+                  <motion.button
+                    whileHover={{ scale: 1.03 }}
+                    whileTap={{ scale: 0.96 }}
                     onClick={() => {
                       setConsultDone(false);
                       setConsultName('');
                       setConsultPhone('');
                       setConsultNotes('');
                     }}
-                    className="px-5 py-2 rounded-lg bg-[#074d1b] text-white text-xs font-bold cursor-pointer"
+                    className="btn-sheen px-5 py-2 rounded-lg bg-[#074d1b] text-white text-xs font-bold cursor-pointer"
                   >
                     Book Another Consultation
-                  </button>
-                </div>
+                  </motion.button>
+                </motion.div>
               ) : (
                 <form
                   onSubmit={(e) => {
@@ -696,12 +762,14 @@ export function SitePages({
                       className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:border-[#074d1b]"
                     />
                   </div>
-                  <button
+                  <motion.button
+                    whileHover={{ scale: 1.015 }}
+                    whileTap={{ scale: 0.97 }}
                     type="submit"
-                    className="w-full py-2.5 rounded-lg bg-[#074d1b] hover:bg-[#053b14] text-white font-bold text-sm cursor-pointer"
+                    className="btn-sheen w-full py-2.5 rounded-lg bg-[#074d1b] hover:bg-[#053b14] text-white font-bold text-sm cursor-pointer"
                   >
                     Submit Free Consultation Request
-                  </button>
+                  </motion.button>
                 </form>
               )}
             </div>
@@ -733,19 +801,31 @@ export function SitePages({
                   <p className="font-bold text-sm">Prefer instant WhatsApp chat?</p>
                   <p className="text-xs text-green-200 mt-0.5">24/7 Matab Support Desk</p>
                 </div>
-                <a
-                  href={buildWhatsAppOrderUrl('Assalam-o-Alaikum Hakeem Sahib! I would like a free Unani consultation.')}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="bg-[#1db344] hover:bg-[#189b39] text-white text-xs font-bold px-4 py-2.5 rounded-md inline-flex items-center gap-1.5 shrink-0"
+                <motion.button
+                  whileHover={{ scale: 1.03 }}
+                  whileTap={{ scale: 0.96 }}
+                  type="button"
+                  onClick={() => {
+                    const defaultMsg =
+                      'Assalam-o-Alaikum Hakeem Sahib! I would like a free Unani consultation.';
+                    if (onOpenOnlineSend) {
+                      onOpenOnlineSend({
+                        title: 'Hakeem WhatsApp Consultation',
+                        defaultMessage: defaultMsg,
+                      });
+                    } else {
+                      launchWhatsAppLink(buildWhatsAppOrderUrl(defaultMsg));
+                    }
+                  }}
+                  className="btn-sheen bg-[#1db344] hover:bg-[#189b39] text-white text-xs font-bold px-4 py-2.5 rounded-md inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
                 >
                   <MessageCircle className="w-4 h-4" />
                   <span>Chat Now</span>
-                </a>
+                </motion.button>
               </div>
             </div>
           </div>
-        </section>
+        </ScrollRevealSection>
       </main>
     );
   }
@@ -755,10 +835,11 @@ export function SitePages({
     return (
       <main className="flex-1 bg-[#f7f9f7]">
         <PageBreadcrumb title="Unani Hikmat Wellness Blog" onBackHome={onBackHome} />
-        <section className="bg-gradient-to-r from-[#043c22] via-[#074d1b] to-[#043c22] text-white py-6">
-          <div className="max-w-[980px] mx-auto px-4">
+        <section className="relative overflow-hidden bg-gradient-to-r from-[#043c22] via-[#074d1b] to-[#043c22] text-white py-6">
+          <AmbientBotanicalBackdrop variant="hero" />
+          <div className="max-w-[980px] mx-auto px-4 relative z-10">
             <h1 className="font-display font-extrabold text-2xl sm:text-3xl">
-              Karar Matab Hikmat &amp; Herbal Journal
+              <MaskedTextReveal>Karar Matab Hikmat &amp; Herbal Journal</MaskedTextReveal>
             </h1>
             <p className="text-xs sm:text-sm text-green-100 mt-1">
               Practical guides on Unani herbs, daily nutrition, joint comfort, and natural family immunity.
@@ -766,65 +847,76 @@ export function SitePages({
           </div>
         </section>
 
-        <section className="py-7">
-          <div className="max-w-[980px] mx-auto px-4 grid md:grid-cols-2 gap-5">
+        <ScrollRevealSection className="py-7">
+          <StaggerGrid className="max-w-[980px] mx-auto px-4 grid md:grid-cols-2 gap-5" stagger={0.07}>
             {BLOG_ARTICLES.map((post) => {
               const related = ALL_PRODUCTS.find((p) => p.id === post.relatedProductId);
               const isExpanded = expandedBlogId === post.id;
               return (
-                <article
-                  key={post.id}
-                  className="bg-white rounded-2xl border border-gray-200 p-5 flex flex-col justify-between shadow-xs"
-                >
-                  <div>
-                    <div className="flex items-center gap-2 text-xs text-gray-500 mb-2">
-                      <button
-                        onClick={() => onOpenCategory(post.category)}
-                        className="font-bold text-[#074d1b] hover:underline cursor-pointer"
-                      >
-                        {post.category}
-                      </button>
-                      <span>·</span>
-                      <span className="inline-flex items-center gap-1">
-                        <Clock className="w-3.5 h-3.5" />
-                        {post.readTime}
-                      </span>
-                    </div>
-                    <h2 className="font-display font-extrabold text-base text-gray-900 leading-snug">
-                      {post.title}
-                    </h2>
-                    <p className="text-xs text-gray-600 mt-2 leading-relaxed">{post.summary}</p>
-
-                    {isExpanded && (
-                      <div className="mt-3 pt-3 border-t border-gray-100 space-y-2 text-xs text-gray-700 leading-relaxed">
-                        {post.content.map((para, idx) => (
-                          <p key={idx}>{para}</p>
-                        ))}
+                <StaggerItem key={post.id}>
+                  <article className="herbal-card-hover bg-white rounded-2xl border border-gray-200 hover:border-[#074d1b]/50 p-5 flex flex-col justify-between shadow-xs h-full">
+                    <div>
+                      <div className="flex items-center gap-2 text-xs text-gray-500 mb-2">
+                        <button
+                          onClick={() => onOpenCategory(post.category)}
+                          className="font-bold text-[#074d1b] hover:underline cursor-pointer"
+                        >
+                          {post.category}
+                        </button>
+                        <span>·</span>
+                        <span className="inline-flex items-center gap-1">
+                          <Clock className="w-3.5 h-3.5" />
+                          {post.readTime}
+                        </span>
                       </div>
-                    )}
-                  </div>
+                      <h2 className="font-display font-extrabold text-base text-gray-900 leading-snug">
+                        {post.title}
+                      </h2>
+                      <p className="text-xs text-gray-600 mt-2 leading-relaxed">{post.summary}</p>
 
-                  <div className="mt-4 pt-3 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2">
-                    <button
-                      onClick={() => setExpandedBlogId(isExpanded ? null : post.id)}
-                      className="text-xs font-bold text-[#074d1b] hover:underline cursor-pointer"
-                    >
-                      {isExpanded ? 'Show Less' : 'Read Full Article →'}
-                    </button>
-                    {related && (
+                      <AnimatePresence initial={false}>
+                        {isExpanded && (
+                          <motion.div
+                            initial={{ opacity: 0, height: 0 }}
+                            animate={{ opacity: 1, height: 'auto' }}
+                            exit={{ opacity: 0, height: 0 }}
+                            transition={{ duration: 0.28, ease: EASE_PREMIUM }}
+                            className="overflow-hidden"
+                          >
+                            <div className="mt-3 pt-3 border-t border-gray-100 space-y-2 text-xs text-gray-700 leading-relaxed">
+                              {post.content.map((para, idx) => (
+                                <p key={idx}>{para}</p>
+                              ))}
+                            </div>
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
+                    </div>
+
+                    <div className="mt-4 pt-3 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2">
                       <button
-                        onClick={() => onOpenProduct(related)}
-                        className="text-xs font-semibold bg-[#eef8eb] text-[#054223] px-3 py-1 rounded-md hover:bg-[#d8f1d2] cursor-pointer"
+                        onClick={() => setExpandedBlogId(isExpanded ? null : post.id)}
+                        className="text-xs font-bold text-[#074d1b] hover:underline cursor-pointer"
                       >
-                        Shop {related.name}
+                        {isExpanded ? 'Show Less' : 'Read Full Article →'}
                       </button>
-                    )}
-                  </div>
-                </article>
+                      {related && (
+                        <motion.button
+                          whileHover={{ scale: 1.03 }}
+                          whileTap={{ scale: 0.96 }}
+                          onClick={() => onOpenProduct(related)}
+                          className="text-xs font-semibold bg-[#eef8eb] text-[#054223] px-3 py-1 rounded-md hover:bg-[#d8f1d2] cursor-pointer"
+                        >
+                          Shop {related.name}
+                        </motion.button>
+                      )}
+                    </div>
+                  </article>
+                </StaggerItem>
               );
             })}
-          </div>
-        </section>
+          </StaggerGrid>
+        </ScrollRevealSection>
       </main>
     );
   }
@@ -838,11 +930,11 @@ export function SitePages({
     return (
       <main className="flex-1 bg-[#f7f9f7]">
         <PageBreadcrumb title="Track Your Order" onBackHome={onBackHome} />
-        <section className="py-8">
+        <ScrollRevealSection className="py-8">
           <div className="max-w-[720px] mx-auto px-4 space-y-5">
             <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-xs">
               <h1 className="font-display font-extrabold text-xl text-[#054223] mb-1">
-                Track Your Karar Matab Order
+                <MaskedTextReveal>Track Your Karar Matab Order</MaskedTextReveal>
               </h1>
               <p className="text-xs text-gray-600 mb-4">
                 Enter your Order ID (e.g. KM-2026-XXXX) to check packing and Cash on Delivery dispatch status.
@@ -854,12 +946,14 @@ export function SitePages({
                   placeholder="Enter your Order ID..."
                   className="flex-1 px-3.5 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:border-[#074d1b]"
                 />
-                <button
+                <motion.button
+                  whileHover={{ scale: 1.02 }}
+                  whileTap={{ scale: 0.96 }}
                   onClick={() => onNavigatePage('remedies')}
-                  className="bg-[#074d1b] text-white text-xs font-bold px-4 py-2 rounded-lg cursor-pointer"
+                  className="btn-sheen bg-[#074d1b] text-white text-xs font-bold px-4 py-2 rounded-lg cursor-pointer"
                 >
                   Shop More
-                </button>
+                </motion.button>
               </div>
 
               {matched ? (
@@ -890,7 +984,7 @@ export function SitePages({
               )}
             </div>
           </div>
-        </section>
+        </ScrollRevealSection>
       </main>
     );
   }
@@ -903,12 +997,15 @@ export function SitePages({
           title={page === 'about' ? 'About Karar Matab' : 'Contact Karar Matab'}
           onBackHome={onBackHome}
         />
-        <section className="bg-gradient-to-r from-[#043c22] via-[#074d1b] to-[#043c22] text-white py-7">
-          <div className="max-w-[980px] mx-auto px-4">
+        <section className="relative overflow-hidden bg-gradient-to-r from-[#043c22] via-[#074d1b] to-[#043c22] text-white py-7">
+          <AmbientBotanicalBackdrop variant="hero" />
+          <div className="max-w-[980px] mx-auto px-4 relative z-10">
             <h1 className="font-display font-extrabold text-2xl sm:text-3xl">
-              {page === 'about'
-                ? '100% Pure Unani Herbal Care — The Karar Matab Heritage'
-                : 'Contact Karar Matab Customer Support'}
+              <MaskedTextReveal>
+                {page === 'about'
+                  ? '100% Pure Unani Herbal Care — The Karar Matab Heritage'
+                  : 'Contact Karar Matab Customer Support'}
+              </MaskedTextReveal>
             </h1>
             <p className="text-xs sm:text-sm text-green-100 mt-1">
               Authentic Unani formulations prepared in clean small batches with nationwide Cash on Delivery.
@@ -916,7 +1013,7 @@ export function SitePages({
           </div>
         </section>
 
-        <section className="py-7">
+        <ScrollRevealSection className="py-7">
           <div className="max-w-[980px] mx-auto px-4 grid md:grid-cols-2 gap-6">
             <div className="bg-white rounded-2xl border border-gray-200 p-6 space-y-4 shadow-xs">
               <div className="flex items-center gap-2.5">
@@ -953,17 +1050,19 @@ export function SitePages({
                   <p className="text-xs text-gray-600">
                     Our Karar Matab support team will reply to {contactEmail} shortly.
                   </p>
-                  <button
+                  <motion.button
+                    whileHover={{ scale: 1.03 }}
+                    whileTap={{ scale: 0.96 }}
                     onClick={() => {
                       setContactSent(false);
                       setContactName('');
                       setContactEmail('');
                       setContactMsg('');
                     }}
-                    className="px-4 py-2 bg-[#074d1b] text-white text-xs font-bold rounded-md cursor-pointer"
+                    className="btn-sheen px-4 py-2 bg-[#074d1b] text-white text-xs font-bold rounded-md cursor-pointer"
                   >
                     Send Another Message
-                  </button>
+                  </motion.button>
                 </div>
               ) : (
                 <form
@@ -1008,12 +1107,14 @@ export function SitePages({
                       className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:border-[#074d1b]"
                     />
                   </div>
-                  <button
+                  <motion.button
+                    whileHover={{ scale: 1.015 }}
+                    whileTap={{ scale: 0.97 }}
                     type="submit"
-                    className="w-full py-2.5 rounded-lg bg-[#074d1b] hover:bg-[#053b14] text-white font-bold text-sm cursor-pointer"
+                    className="btn-sheen w-full py-2.5 rounded-lg bg-[#074d1b] hover:bg-[#053b14] text-white font-bold text-sm cursor-pointer"
                   >
                     Send Message
-                  </button>
+                  </motion.button>
                 </form>
               )}
             </div>
@@ -1025,20 +1126,22 @@ export function SitePages({
               <h3 className="font-display font-bold text-sm text-[#054223] mb-3">
                 Upcoming Karar Matab Formulations
               </h3>
-              <div className="grid sm:grid-cols-3 gap-3">
+              <StaggerGrid className="grid sm:grid-cols-3 gap-3" stagger={0.06}>
                 {UPCOMING_FORMULATIONS.map((u) => (
-                  <div key={u.id} className="bg-white rounded-xl p-3 flex items-center gap-3 border border-amber-200/70">
-                    <img src={u.image} alt={u.name} className="w-12 h-12 object-contain shrink-0" />
-                    <div>
-                      <p className="text-xs font-bold text-gray-900">{u.name}</p>
-                      <p className="text-[11px] text-gray-600 mt-0.5">{u.releaseNote}</p>
+                  <StaggerItem key={u.id}>
+                    <div className="herbal-card-hover bg-white rounded-xl p-3 flex items-center gap-3 border border-amber-200/70 h-full">
+                      <img src={u.image} alt={u.name} className="w-12 h-12 object-contain shrink-0" />
+                      <div>
+                        <p className="text-xs font-bold text-gray-900">{u.name}</p>
+                        <p className="text-[11px] text-gray-600 mt-0.5">{u.releaseNote}</p>
+                      </div>
                     </div>
-                  </div>
+                  </StaggerItem>
                 ))}
-              </div>
+              </StaggerGrid>
             </div>
           </div>
-        </section>
+        </ScrollRevealSection>
       </main>
     );
   }
@@ -1134,17 +1237,20 @@ export function SitePages({
     return (
       <main className="flex-1 bg-[#f7f9f7]">
         <PageBreadcrumb title={user ? 'My Account' : 'Authorized Login'} onBackHome={onBackHome} />
-        <section className="bg-gradient-to-r from-[#043c22] via-[#074d1b] to-[#043c22] text-white py-6">
-          <div className="max-w-[980px] mx-auto px-4">
+        <section className="relative overflow-hidden bg-gradient-to-r from-[#043c22] via-[#074d1b] to-[#043c22] text-white py-6">
+          <AmbientBotanicalBackdrop variant="hero" />
+          <div className="max-w-[980px] mx-auto px-4 relative z-10">
             <span className="inline-block bg-[#facc15] text-[#142611] text-[10px] font-extrabold px-2.5 py-0.5 rounded-full mb-1.5">
               KARAR MATAB PROTECTED ACCESS
             </span>
             <h1 className="font-display font-extrabold text-2xl sm:text-3xl">
-              {user
-                ? `Welcome Back, ${user.name}`
-                : needsSetup
-                ? 'Initial Account Setup'
-                : 'Sign In to Karar Matab'}
+              <MaskedTextReveal>
+                {user
+                  ? `Welcome Back, ${user.name}`
+                  : needsSetup
+                  ? 'Initial Account Setup'
+                  : 'Sign In to Karar Matab'}
+              </MaskedTextReveal>
             </h1>
             <p className="text-xs sm:text-sm text-green-100 mt-1">
               {user
@@ -1156,7 +1262,7 @@ export function SitePages({
           </div>
         </section>
 
-        <section className="py-8">
+        <ScrollRevealSection className="py-8">
           <div className="max-w-[920px] mx-auto px-4 grid md:grid-cols-5 gap-6 items-start">
             <div className="md:col-span-3 bg-white rounded-2xl border border-gray-200 p-6 shadow-xs">
               {user ? (
@@ -1287,10 +1393,12 @@ export function SitePages({
                       </div>
                     </div>
 
-                    <button
+                    <motion.button
+                      whileHover={{ scale: 1.015 }}
+                      whileTap={{ scale: 0.97 }}
                       type="submit"
                       disabled={authLoading || needsSetup === null}
-                      className="w-full py-2.5 rounded-lg bg-[#074d1b] hover:bg-[#053b14] disabled:opacity-60 text-white font-bold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                      className="btn-sheen w-full py-2.5 rounded-lg bg-[#074d1b] hover:bg-[#053b14] disabled:opacity-60 text-white font-bold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer"
                     >
                       <Lock className="w-4 h-4" />
                       <span>
@@ -1300,7 +1408,7 @@ export function SitePages({
                           ? 'Save Credentials & Sign In'
                           : 'Sign In to Account'}
                       </span>
-                    </button>
+                    </motion.button>
                   </form>
                 </>
               )}
@@ -1332,19 +1440,29 @@ export function SitePages({
                 <p className="text-xs text-green-200">
                   Message our 24/7 WhatsApp support desk anytime for order or account assistance.
                 </p>
-                <a
-                  href={buildWhatsAppOrderUrl('Assalam-o-Alaikum Karar Matab! I need help with my account.')}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 bg-[#1db344] hover:bg-[#189b39] text-white text-xs font-bold px-3.5 py-2 rounded-md mt-1"
+                <button
+                  type="button"
+                  onClick={() => {
+                    const defaultMsg =
+                      'Assalam-o-Alaikum Karar Matab! I need help with my account.';
+                    if (onOpenOnlineSend) {
+                      onOpenOnlineSend({
+                        title: 'Karar Matab WhatsApp Support',
+                        defaultMessage: defaultMsg,
+                      });
+                    } else {
+                      launchWhatsAppLink(buildWhatsAppOrderUrl(defaultMsg));
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 bg-[#1db344] hover:bg-[#189b39] text-white text-xs font-bold px-3.5 py-2 rounded-md mt-1 cursor-pointer"
                 >
                   <MessageCircle className="w-4 h-4" />
                   <span>WhatsApp Support</span>
-                </a>
+                </button>
               </div>
             </div>
           </div>
-        </section>
+        </ScrollRevealSection>
       </main>
     );
   }
@@ -1362,7 +1480,7 @@ export function SitePages({
         }
         onBackHome={onBackHome}
       />
-      <section className="py-7">
+      <ScrollRevealSection className="py-7">
         <div className="max-w-[820px] mx-auto px-4 space-y-4">
           <div className="flex flex-wrap gap-2">
             {[
@@ -1433,7 +1551,7 @@ export function SitePages({
             )}
           </div>
         </div>
-      </section>
+      </ScrollRevealSection>
     </main>
   );
 }

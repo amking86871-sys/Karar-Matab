@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { motion } from 'motion/react';
 import {
   ArrowLeft,
   CheckCircle2,
@@ -13,7 +14,16 @@ import {
   Product,
 } from '../data/products';
 import { CategoryIcon } from './CategoryIcons';
-import { buildWhatsAppOrderUrl } from './StoreModals';
+import { OnlineOrderContext, buildWhatsAppOrderUrl, launchWhatsAppLink } from './StoreModals';
+import {
+  AmbientBotanicalBackdrop,
+  AnimatedImageReveal,
+  EASE_PREMIUM,
+  MaskedTextReveal,
+  ScrollRevealSection,
+  StaggerGrid,
+  StaggerItem,
+} from './MotionPrimitives';
 
 const CATEGORY_DETAILS: Record<
   string,
@@ -68,6 +78,7 @@ export function CategoryPage({
   onOpenProduct,
   onAddToCart,
   onBookRemedy,
+  onOpenOnlineSend,
 }: {
   categoryName: string;
   onBackHome: () => void;
@@ -75,6 +86,7 @@ export function CategoryPage({
   onOpenProduct: (product: Product) => void;
   onAddToCart: (product: Product) => void;
   onBookRemedy: () => void;
+  onOpenOnlineSend?: (ctx: OnlineOrderContext) => void;
 }) {
   const [sortBy, setSortBy] = useState<'featured' | 'price-asc' | 'price-desc'>('featured');
 
@@ -102,13 +114,15 @@ export function CategoryPage({
       <div className="bg-white border-b border-gray-200">
         <div className="max-w-[980px] mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-xs text-gray-600">
-            <button
+            <motion.button
+              whileHover={{ x: -2 }}
+              whileTap={{ scale: 0.97 }}
               onClick={onBackHome}
               className="inline-flex items-center gap-1.5 font-bold text-[#074d1b] hover:underline cursor-pointer"
             >
               <ArrowLeft className="w-4 h-4" />
               <span>Back to Home</span>
-            </button>
+            </motion.button>
             <span className="text-gray-300">/</span>
             <span>Health Categories</span>
             <span className="text-gray-300">/</span>
@@ -135,10 +149,16 @@ export function CategoryPage({
       </div>
 
       {/* Category Hero Header */}
-      <section className="bg-gradient-to-r from-[#043c22] via-[#074d1b] to-[#043c22] text-white py-7">
-        <div className="max-w-[980px] mx-auto px-4 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+      <section className="relative overflow-hidden bg-gradient-to-r from-[#043c22] via-[#074d1b] to-[#043c22] text-white py-7">
+        <AmbientBotanicalBackdrop variant="hero" />
+        <div className="max-w-[980px] mx-auto px-4 flex flex-col md:flex-row items-start md:items-center justify-between gap-6 relative z-10">
           <div className="flex items-center gap-4">
-            <div className="w-[78px] h-[78px] rounded-full bg-[#dde7df] flex items-center justify-center shrink-0 overflow-hidden shadow-md ring-2 ring-[#facc15]/60">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.88 }}
+              animate={{ opacity: 1, scale: 1 }}
+              transition={{ duration: 0.45, ease: EASE_PREMIUM }}
+              className="w-[78px] h-[78px] rounded-full bg-[#dde7df] flex items-center justify-center shrink-0 overflow-hidden shadow-md ring-2 ring-[#facc15]/60"
+            >
               {categoryMeta?.iconType === 'herbs-img' ? (
                 <img
                   src={categoryMeta.image}
@@ -148,19 +168,36 @@ export function CategoryPage({
               ) : (
                 <CategoryIcon type={categoryMeta?.iconType ?? 'gut'} />
               )}
-            </div>
+            </motion.div>
             <div>
-              <p className="text-[11px] font-bold uppercase tracking-wider text-[#facc15]">
+              <motion.p
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.35, ease: EASE_PREMIUM }}
+                className="text-[11px] font-bold uppercase tracking-wider text-[#facc15]"
+              >
                 Karar Matab · Unani Category
-              </p>
+              </motion.p>
               <h1 className="font-display font-extrabold text-2xl sm:text-3xl text-white mt-0.5">
-                {categoryName}
+                <MaskedTextReveal delay={0.05}>{categoryName}</MaskedTextReveal>
               </h1>
-              <p className="text-xs sm:text-sm text-green-100 mt-1">{details.tagline}</p>
+              <motion.p
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.42, delay: 0.12, ease: EASE_PREMIUM }}
+                className="text-xs sm:text-sm text-green-100 mt-1"
+              >
+                {details.tagline}
+              </motion.p>
             </div>
           </div>
 
-          <div className="flex flex-wrap gap-2">
+          <motion.div
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.42, delay: 0.14, ease: EASE_PREMIUM }}
+            className="flex flex-wrap gap-2"
+          >
             {details.highlights.map((h) => (
               <span
                 key={h}
@@ -170,7 +207,7 @@ export function CategoryPage({
                 <span>{h}</span>
               </span>
             ))}
-          </div>
+          </motion.div>
         </div>
       </section>
 
@@ -181,24 +218,26 @@ export function CategoryPage({
           {HEALTH_CATEGORIES.map((cat) => {
             const active = cat.name === categoryName;
             return (
-              <button
+              <motion.button
                 key={cat.id}
+                whileHover={{ y: -1 }}
+                whileTap={{ scale: 0.96 }}
                 onClick={() => onSelectCategory(cat.name)}
                 className={`text-xs font-bold px-3 py-1.5 rounded-md transition-colors cursor-pointer ${
                   active
-                    ? 'bg-[#074d1b] text-white'
+                    ? 'bg-[#074d1b] text-white shadow-xs'
                     : 'bg-white text-gray-800 border border-amber-200 hover:border-[#074d1b]'
                 }`}
               >
                 {cat.name}
-              </button>
+              </motion.button>
             );
           })}
         </div>
       </section>
 
       {/* Dedicated Category Products Grid */}
-      <section className="py-7">
+      <ScrollRevealSection className="py-7">
         <div className="max-w-[980px] mx-auto px-4">
           <div className="flex items-center justify-between mb-4">
             <p className="text-sm text-gray-700 max-w-2xl leading-relaxed">{details.description}</p>
@@ -207,69 +246,77 @@ export function CategoryPage({
             </span>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
+          <StaggerGrid
+            key={`${categoryName}-${sortBy}`}
+            className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4"
+            stagger={0.05}
+          >
             {categoryProducts.map((product) => (
-              <div
-                key={`catpage-${product.id}`}
-                className="relative bg-white rounded-xl border border-gray-200 hover:border-[#074d1b] p-3.5 pt-7 flex flex-col justify-between shadow-xs transition-all hover:-translate-y-0.5 hover:shadow-md"
-              >
-                {product.badge && (
-                  <span className="absolute top-2.5 left-2.5 bg-[#e61610] text-white text-[9px] font-bold px-2.5 py-0.5 rounded-full leading-none">
-                    {product.badge}
-                  </span>
-                )}
-
-                <button
-                  onClick={() => onOpenProduct(product)}
-                  className="text-center cursor-pointer group"
-                >
-                  <div className="h-32 flex items-center justify-center bg-[#fafafa] rounded-lg p-2 mb-3 border border-gray-100">
-                    <img
-                      src={product.image}
-                      alt={product.name}
-                      className="max-h-24 object-contain group-hover:scale-105 transition-transform"
-                    />
-                  </div>
-                  <h2 className="text-sm font-bold text-gray-900 leading-snug">{product.name}</h2>
-                  {product.subtitle && (
-                    <p className="text-xs text-gray-500 mt-0.5">{product.subtitle}</p>
-                  )}
-                  <p className="text-[11.5px] text-gray-600 mt-1.5 line-clamp-2 leading-relaxed">
-                    {product.description}
-                  </p>
-                </button>
-
-                <div className="mt-3 pt-2.5 border-t border-gray-100">
-                  <div className="flex items-baseline justify-center gap-2 mb-2.5 tabular-nums">
-                    {product.originalPrice && (
-                      <span className="text-xs text-gray-400 line-through">
-                        Rs. {product.originalPrice.toLocaleString()}
-                      </span>
-                    )}
-                    <span className="text-base font-extrabold text-[#054223]">
-                      PKR {product.price.toLocaleString()}
+              <StaggerItem key={`catpage-${product.id}`}>
+                <div className="herbal-card-hover relative bg-white rounded-xl border border-gray-200 hover:border-[#074d1b] p-3.5 pt-7 flex flex-col justify-between shadow-xs h-full">
+                  {product.badge && (
+                    <span className="absolute top-2.5 left-2.5 bg-[#e61610] text-white text-[9px] font-bold px-2.5 py-0.5 rounded-full leading-none z-10">
+                      {product.badge}
                     </span>
-                  </div>
+                  )}
 
                   <button
-                    onClick={() => onAddToCart(product)}
-                    className="w-full bg-[#074d1b] hover:bg-[#053b14] text-white text-xs font-bold py-2 rounded-md flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                    onClick={() => onOpenProduct(product)}
+                    className="text-center cursor-pointer group"
                   >
-                    <ShoppingCart className="w-3.5 h-3.5" />
-                    <span>Add to Cart</span>
+                    <div className="h-32 flex items-center justify-center bg-[#fafafa] rounded-lg p-2 mb-3 border border-gray-100 overflow-hidden">
+                      <AnimatedImageReveal
+                        src={product.image}
+                        alt={product.name}
+                        className="max-h-24 object-contain group-hover:scale-108 transition-transform duration-300"
+                      />
+                    </div>
+                    <h2 className="text-sm font-bold text-gray-900 leading-snug group-hover:text-[#074d1b] transition-colors">
+                      {product.name}
+                    </h2>
+                    {product.subtitle && (
+                      <p className="text-xs text-gray-500 mt-0.5">{product.subtitle}</p>
+                    )}
+                    <p className="text-[11.5px] text-gray-600 mt-1.5 line-clamp-2 leading-relaxed">
+                      {product.description}
+                    </p>
                   </button>
+
+                  <div className="mt-3 pt-2.5 border-t border-gray-100">
+                    <div className="flex items-baseline justify-center gap-2 mb-2.5 tabular-nums">
+                      {product.originalPrice && (
+                        <span className="text-xs text-gray-400 line-through">
+                          Rs. {product.originalPrice.toLocaleString()}
+                        </span>
+                      )}
+                      <span className="text-base font-extrabold text-[#054223]">
+                        PKR {product.price.toLocaleString()}
+                      </span>
+                    </div>
+
+                    <motion.button
+                      whileHover={{ scale: 1.02 }}
+                      whileTap={{ scale: 0.96 }}
+                      onClick={() => onAddToCart(product)}
+                      className="btn-sheen w-full bg-[#074d1b] hover:bg-[#053b14] text-white text-xs font-bold py-2 rounded-md flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <ShoppingCart className="w-3.5 h-3.5" />
+                      <span>Add to Cart</span>
+                    </motion.button>
+                  </div>
                 </div>
-              </div>
+              </StaggerItem>
             ))}
-          </div>
+          </StaggerGrid>
         </div>
-      </section>
+      </ScrollRevealSection>
 
       {/* Hakeem Consultation Banner for this Category */}
-      <section className="pb-8">
+      <ScrollRevealSection className="pb-8">
         <div className="max-w-[980px] mx-auto px-4">
-          <div className="bg-[#c7e8bd] border border-[#a8d69c] rounded-2xl p-5 sm:p-6 flex flex-col sm:flex-row items-center justify-between gap-4">
-            <div className="flex items-start gap-3">
+          <div className="relative overflow-hidden bg-[#c7e8bd] border border-[#a8d69c] rounded-2xl p-5 sm:p-6 flex flex-col sm:flex-row items-center justify-between gap-4">
+            <AmbientBotanicalBackdrop variant="soft" />
+            <div className="flex items-start gap-3 relative z-10">
               <div className="w-10 h-10 rounded-full bg-[#074d1b] text-[#facc15] flex items-center justify-center shrink-0">
                 <Sparkles className="w-5 h-5" />
               </div>
@@ -282,28 +329,40 @@ export function CategoryPage({
                 </p>
               </div>
             </div>
-            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-              <button
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0 relative z-10">
+              <motion.button
+                whileHover={{ scale: 1.03 }}
+                whileTap={{ scale: 0.96 }}
                 onClick={onBookRemedy}
-                className="bg-[#074d1b] hover:bg-[#053b14] text-white text-xs font-bold px-4 py-2.5 rounded-md cursor-pointer"
+                className="btn-sheen bg-[#074d1b] hover:bg-[#053b14] text-white text-xs font-bold px-4 py-2.5 rounded-md cursor-pointer"
               >
                 Book Free Hakeem Consult
-              </button>
-              <a
-                href={buildWhatsAppOrderUrl(
-                  `Assalam-o-Alaikum Karar Matab! I need advice regarding ${categoryName}.`
-                )}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="bg-[#1db344] hover:bg-[#189b39] text-white text-xs font-bold px-4 py-2.5 rounded-md inline-flex items-center gap-1.5"
+              </motion.button>
+              <motion.button
+                whileHover={{ scale: 1.03 }}
+                whileTap={{ scale: 0.96 }}
+                type="button"
+                onClick={() => {
+                  const defaultMsg = `Assalam-o-Alaikum Karar Matab! I need advice regarding ${categoryName}.`;
+                  if (onOpenOnlineSend) {
+                    onOpenOnlineSend({
+                      title: `${categoryName} — Online Inquiry`,
+                      defaultMessage: defaultMsg,
+                    });
+                  } else {
+                    launchWhatsAppLink(buildWhatsAppOrderUrl(defaultMsg));
+                  }
+                }}
+                className="btn-sheen bg-[#1db344] hover:bg-[#189b39] text-white text-xs font-bold px-4 py-2.5 rounded-md inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <MessageCircle className="w-4 h-4" />
                 <span>Ask on WhatsApp</span>
-              </a>
+              </motion.button>
             </div>
           </div>
         </div>
-      </section>
+      </ScrollRevealSection>
     </main>
   );
 }
+

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
 import {
   X,
   Plus,
@@ -12,9 +13,18 @@ import {
   Sparkles,
   UserCheck,
   ShieldCheck,
-  Phone,
-  MapPin,
-  User,
+  Tag,
+  Bookmark,
+  Package,
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  Lock,
+  Leaf,
+  RotateCcw,
+  CreditCard,
+  Banknote,
+  Smartphone,
 } from 'lucide-react';
 import {
   BASKET_PICK_OPTIONS,
@@ -22,6 +32,7 @@ import {
   HEALTH_CATEGORIES,
   Product,
 } from '../data/products';
+import { EASE_PREMIUM } from './MotionPrimitives';
 
 export interface CartItem {
   id: string;
@@ -46,8 +57,400 @@ export interface PlacedOrder {
   status: 'Confirmed' | 'Preparing Herbal Pack' | 'Dispatched';
 }
 
-export function buildWhatsAppOrderUrl(text: string) {
-  return `https://wa.me/923001234567?text=${encodeURIComponent(text)}`;
+export interface OnlineOrderContext {
+  title?: string;
+  defaultMessage: string;
+  items?: CartItem[];
+  total?: number;
+  clearCartOnPlace?: boolean;
+}
+
+export function normalizeWhatsAppDigits(raw: string, fallback = '923001234567') {
+  const digits = raw.replace(/[^0-9]/g, '');
+  if (!digits) return fallback;
+  if (digits.startsWith('0') && digits.length === 11) {
+    return `92${digits.slice(1)}`;
+  }
+  return digits;
+}
+
+export function buildWhatsAppOrderUrl(text: string, recipientPhone = '923001234567') {
+  const phoneDigits = normalizeWhatsAppDigits(recipientPhone);
+  return `https://wa.me/${phoneDigits}?text=${encodeURIComponent(text)}`;
+}
+
+export function launchWhatsAppLink(url: string) {
+  try {
+    const link = document.createElement('a');
+    link.href = url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.style.display = 'none';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  } catch {
+    // Fallback handled by explicit clickable link inside modal
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/*                      ONLINE / WHATSAPP ORDER MODAL                         */
+/* -------------------------------------------------------------------------- */
+export function OnlineOrderModal({
+  context,
+  onClose,
+  onPlaceOrder,
+  onNotify,
+  onOpenPaymentPage,
+}: {
+  context: OnlineOrderContext | null;
+  onClose: () => void;
+  onPlaceOrder: (
+    order: Omit<PlacedOrder, 'orderId' | 'createdAt' | 'status'>,
+    clearCart?: boolean
+  ) => PlacedOrder;
+  onNotify: (msg: string) => void;
+  onOpenPaymentPage?: (draft: {
+    method: 'jazzcash' | 'easypaisa' | 'bank' | 'card';
+    name: string;
+    phone: string;
+    city: string;
+    address: string;
+    total?: number;
+    items?: CartItem[];
+    clearCartOnPlace?: boolean;
+  }) => void;
+}) {
+  const [customerPhone, setCustomerPhone] = useState('');
+  const [customerName, setCustomerName] = useState('');
+  const [city, setCity] = useState('');
+  const [recipientPhone, setRecipientPhone] = useState('+92 300 1234567');
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+  const [sentResult, setSentResult] = useState<{
+    waUrl: string;
+    orderId?: string;
+    phone: string;
+    recipient: string;
+  } | null>(null);
+
+  React.useEffect(() => {
+    if (!context) return;
+    setError('');
+    setSentResult(null);
+    setMessage(context.defaultMessage);
+    setRecipientPhone('+92 300 1234567');
+    try {
+      const raw = localStorage.getItem('karar_matab_checkout_info');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        setCustomerPhone(parsed.phone || '');
+        setCustomerName(parsed.name || '');
+        setCity(parsed.city || '');
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [context]);
+
+  const handleSendNow = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const digits = customerPhone.replace(/[^0-9]/g, '');
+    if (digits.length < 7) {
+      setError('Please enter a valid mobile / WhatsApp number (e.g. 03XX-XXXXXXX).');
+      return;
+    }
+    setError('');
+
+    const cleanPhone = customerPhone.trim();
+    const cleanName = customerName.trim() || 'Online Customer';
+    const cleanCity = city.trim() || 'Pakistan';
+
+    try {
+      const raw = localStorage.getItem('karar_matab_checkout_info');
+      const existing = raw ? JSON.parse(raw) : {};
+      localStorage.setItem(
+        'karar_matab_checkout_info',
+        JSON.stringify({
+          ...existing,
+          phone: cleanPhone,
+          name: customerName.trim() || existing.name || '',
+          city: city.trim() || existing.city || '',
+        })
+      );
+    } catch {
+      // ignore storage errors
+    }
+
+    let placedOrderId: string | undefined;
+    if (context?.items && context.items.length > 0) {
+      const computedTotal =
+        typeof context.total === 'number'
+          ? context.total
+          : context.items.reduce((sum, i) => sum + i.price * i.quantity, 0);
+      const created = onPlaceOrder(
+        {
+          customerName: cleanName,
+          phone: cleanPhone,
+          city: cleanCity,
+          address: `Online WhatsApp Order (${cleanCity})`,
+          items: context.items,
+          total: computedTotal,
+        },
+        context.clearCartOnPlace ?? true
+      );
+      placedOrderId = created.orderId;
+    }
+
+    const detailsLines = [
+      message.trim(),
+      '',
+      `Customer Mobile: ${cleanPhone}`,
+      customerName.trim() ? `Name: ${customerName.trim()}` : '',
+      city.trim() ? `City: ${city.trim()}` : '',
+      placedOrderId ? `Order ID: #${placedOrderId}` : '',
+    ].filter(Boolean);
+
+    const finalMessage = detailsLines.join('\n');
+    const waUrl = buildWhatsAppOrderUrl(finalMessage, recipientPhone);
+
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(finalMessage);
+      }
+    } catch {
+      // ignore clipboard errors
+    }
+
+    launchWhatsAppLink(waUrl);
+    setSentResult({
+      waUrl,
+      orderId: placedOrderId,
+      phone: cleanPhone,
+      recipient: recipientPhone.trim() || '+92 300 1234567',
+    });
+    onNotify(
+      placedOrderId
+        ? `Order #${placedOrderId} saved & sending to WhatsApp now!`
+        : 'Number added & sending your message on WhatsApp now!'
+    );
+  };
+
+  return (
+    <AnimatePresence>
+      {context && (
+        <motion.div
+          key="online-order-backdrop"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.2 }}
+          className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/60 backdrop-blur-[2px]"
+          onClick={onClose}
+        >
+          <motion.div
+            key="online-order-dialog"
+            initial={{ opacity: 0, scale: 0.94, y: 14 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.95, y: 10 }}
+            transition={{ duration: 0.26, ease: EASE_PREMIUM }}
+            className="bg-white rounded-2xl max-w-md w-full overflow-hidden shadow-2xl border border-gray-200 max-h-[92vh] flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="bg-[#054223] text-white px-5 py-4 flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-full bg-[#1db344] text-white flex items-center justify-center shrink-0">
+                  <MessageCircle className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-sm sm:text-base leading-tight">
+                    {context.title || 'Online Order & Instant Send'}
+                  </h3>
+                  <p className="text-[11px] text-green-200">
+                    Add your number and send immediately on WhatsApp
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close modal"
+                className="p-1 rounded-full hover:bg-white/10 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {sentResult ? (
+              <div className="p-6 text-center space-y-4 overflow-y-auto">
+                <div className="w-12 h-12 rounded-full bg-[#e6f3ea] text-[#1db344] flex items-center justify-center mx-auto">
+                  <CheckCircle2 className="w-7 h-7" />
+                </div>
+                <div>
+                  <h4 className="font-extrabold text-lg text-[#054223]">
+                    {sentResult.orderId
+                      ? `Order #${sentResult.orderId} Sent!`
+                      : 'Ready & Sending on WhatsApp!'}
+                  </h4>
+                  <p className="text-xs text-gray-600 mt-1 leading-relaxed">
+                    Your number <strong className="text-gray-900">{sentResult.phone}</strong> has been added and your message was launched to{' '}
+                    <strong className="text-gray-900">{sentResult.recipient}</strong>.
+                  </p>
+                </div>
+
+                <div className="flex flex-col gap-2.5 pt-1">
+                  <a
+                    href={sentResult.waUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn-sheen w-full py-2.5 px-4 rounded-xl bg-[#1db344] hover:bg-[#189b39] text-white font-bold text-sm inline-flex items-center justify-center gap-2"
+                  >
+                    <MessageCircle className="w-4 h-4" />
+                    <span>Open WhatsApp Now</span>
+                  </a>
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="w-full py-2.5 px-4 rounded-xl border border-gray-200 text-gray-700 hover:bg-gray-50 font-bold text-xs cursor-pointer"
+                  >
+                    Done
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <form onSubmit={handleSendNow} className="p-5 space-y-3.5 overflow-y-auto">
+                {context.items && context.items.length > 0 && (
+                  <div className="p-3 rounded-xl bg-[#f4faf5] border border-[#cde6d1] text-xs space-y-1.5">
+                    <div className="flex items-center justify-between font-bold text-[#054223]">
+                      <span>Order Items ({context.items.reduce((s, i) => s + i.quantity, 0)})</span>
+                      <span className="tabular-nums">
+                        Rs.{' '}
+                        {(
+                          context.total ??
+                          context.items.reduce((s, i) => s + i.price * i.quantity, 0)
+                        ).toLocaleString()}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-gray-600 line-clamp-2">
+                      {context.items.map((i) => `${i.name} x${i.quantity}`).join(', ')}
+                    </p>
+                  </div>
+                )}
+
+                {error && (
+                  <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+                    {error}
+                  </p>
+                )}
+
+                <div>
+                  <label className="block text-xs font-bold text-gray-800 mb-1">
+                    Your Mobile / WhatsApp Number *
+                  </label>
+                  <input
+                    type="tel"
+                    required
+                    autoFocus
+                    value={customerPhone}
+                    onChange={(e) => setCustomerPhone(e.target.value)}
+                    placeholder="03XX-XXXXXXX"
+                    className="w-full px-3.5 py-2.5 text-sm border border-[#074d1b]/40 rounded-xl focus:outline-none focus:border-[#074d1b] focus:ring-2 focus:ring-[#074d1b]/15 font-medium"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-gray-600 mb-1">
+                      Your Name (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={customerName}
+                      onChange={(e) => setCustomerName(e.target.value)}
+                      placeholder="Full name"
+                      className="w-full px-3 py-2 text-xs border border-gray-300 rounded-lg focus:outline-none focus:border-[#074d1b]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-gray-600 mb-1">
+                      City (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={city}
+                      onChange={(e) => setCity(e.target.value)}
+                      placeholder="Lahore, Karachi..."
+                      className="w-full px-3 py-2 text-xs border border-gray-300 rounded-lg focus:outline-none focus:border-[#074d1b]"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold text-gray-600 mb-1">
+                    Send To WhatsApp Number
+                  </label>
+                  <input
+                    type="tel"
+                    value={recipientPhone}
+                    onChange={(e) => setRecipientPhone(e.target.value)}
+                    placeholder="+92 300 1234567"
+                    className="w-full px-3 py-2 text-xs border border-gray-300 rounded-lg bg-[#fafafa] focus:bg-white focus:outline-none focus:border-[#074d1b]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold text-gray-600 mb-1">
+                    Order / Message Details
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={message}
+                    onChange={(e) => setMessage(e.target.value)}
+                    className="w-full px-3 py-2 text-xs border border-gray-300 rounded-lg focus:outline-none focus:border-[#074d1b]"
+                  />
+                </div>
+
+                <motion.button
+                  whileHover={{ scale: 1.015 }}
+                  whileTap={{ scale: 0.98 }}
+                  type="submit"
+                  className="btn-sheen w-full py-3 rounded-xl bg-[#1db344] hover:bg-[#189b39] text-white font-bold text-sm flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  <span>Add Number &amp; Send Right Now</span>
+                </motion.button>
+
+                {onOpenPaymentPage && context.items && context.items.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const cleanCity = city.trim() || 'Pakistan';
+                      onClose();
+                      onOpenPaymentPage({
+                        method: 'jazzcash',
+                        name: customerName.trim(),
+                        phone: customerPhone.trim(),
+                        city: cleanCity,
+                        address: `Online Order (${cleanCity})`,
+                        total: context.total,
+                        items: context.items,
+                        clearCartOnPlace: context.clearCartOnPlace,
+                      });
+                    }}
+                    className="w-full py-2.5 px-3 rounded-xl border border-[#074d1b]/30 bg-[#f4faf5] hover:bg-[#e8f5eb] text-[#054223] font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <Smartphone className="w-3.5 h-3.5 text-[#074d1b]" />
+                    <span>Or Open Online Payment Page (JazzCash / Easypaisa / Card) →</span>
+                  </button>
+                )}
+              </form>
+            )}
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
 }
 
 /* -------------------------------------------------------------------------- */
@@ -57,315 +460,1482 @@ export function CartDrawer({
   isOpen,
   onClose,
   items,
+  orders,
+  savedItems,
   onUpdateQty,
   onRemove,
   onPlaceOrder,
+  onToggleSaveProduct,
+  onMoveSavedToCart,
+  onTrackOrder,
+  onNotify,
+  onOpenOnlineSend,
+  onOpenPaymentPage,
 }: {
   isOpen: boolean;
   onClose: () => void;
   items: CartItem[];
+  orders: PlacedOrder[];
+  savedItems: Product[];
   onUpdateQty: (id: string, delta: number) => void;
   onRemove: (id: string) => void;
-  onPlaceOrder: (order: Omit<PlacedOrder, 'orderId' | 'createdAt' | 'status'>) => PlacedOrder;
+  onPlaceOrder: (
+    order: Omit<PlacedOrder, 'orderId' | 'createdAt' | 'status'>,
+    clearCart?: boolean
+  ) => PlacedOrder;
+  onToggleSaveProduct: (product: Product) => void;
+  onMoveSavedToCart: (product: Product) => void;
+  onTrackOrder: (orderId?: string) => void;
+  onNotify: (msg: string) => void;
+  onOpenOnlineSend?: (ctx: OnlineOrderContext) => void;
+  onOpenPaymentPage?: (draft: {
+    method: 'jazzcash' | 'easypaisa' | 'bank' | 'card';
+    name: string;
+    phone: string;
+    email?: string;
+    city: string;
+    address: string;
+    appliedPromo?: 'HIKMAT10' | 'KARAR200' | 'FREESHIP' | null;
+    discount?: number;
+    deliveryFee?: number;
+    total?: number;
+    items?: CartItem[];
+  }) => void;
 }) {
+  const [activeTab, setActiveTab] = useState<'bag' | 'saved' | 'orders'>('bag');
   const [step, setStep] = useState<'cart' | 'checkout' | 'success'>('cart');
-  const [name, setName] = useState('');
-  const [phone, setPhone] = useState('');
-  const [city, setCity] = useState('');
-  const [address, setAddress] = useState('');
+  const [checkoutStep, setCheckoutStep] = useState<1 | 2 | 3>(1);
+  const [promoInput, setPromoInput] = useState('');
+  const [appliedPromo, setAppliedPromo] = useState<'HIKMAT10' | 'KARAR200' | 'FREESHIP' | null>(null);
+  const [promoError, setPromoError] = useState('');
+  const [copiedWhatsApp, setCopiedWhatsApp] = useState(false);
+
+  const savedCheckoutDefaults = (() => {
+    try {
+      const raw = localStorage.getItem('karar_matab_checkout_info');
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  })();
+
+  const [email, setEmail] = useState<string>(savedCheckoutDefaults.email || '');
+  const [name, setName] = useState<string>(savedCheckoutDefaults.name || '');
+  const [phone, setPhone] = useState<string>(savedCheckoutDefaults.phone || '');
+  const [addressLine1, setAddressLine1] = useState<string>(savedCheckoutDefaults.addressLine1 || '');
+  const [addressLine2, setAddressLine2] = useState<string>(savedCheckoutDefaults.addressLine2 || '');
+  const [city, setCity] = useState<string>(savedCheckoutDefaults.city || '');
+  const [province, setProvince] = useState<string>(savedCheckoutDefaults.province || 'Punjab');
+  const [postalCode, setPostalCode] = useState<string>(savedCheckoutDefaults.postalCode || '');
+  const [country, setCountry] = useState<string>(savedCheckoutDefaults.country || 'Pakistan');
+  const [saveInfo, setSaveInfo] = useState<boolean>(true);
+  const [paymentMethod, setPaymentMethod] = useState<'cod' | 'wallet' | 'bank'>('cod');
+  const [onlineAccountNumber, setOnlineAccountNumber] = useState<string>(savedCheckoutDefaults.phone || '');
+  const [onlineTxnRef, setOnlineTxnRef] = useState<string>('');
+  const [submittedPaymentLabel, setSubmittedPaymentLabel] = useState<string>('Cash on Delivery');
   const [error, setError] = useState('');
   const [completedOrder, setCompletedOrder] = useState<PlacedOrder | null>(null);
 
-  if (!isOpen) return null;
-
+  const bagCount = items.reduce((sum, item) => sum + item.quantity, 0);
   const subtotal = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
   const freeDeliveryThreshold = 2000;
-  const deliveryFee = subtotal === 0 || subtotal >= freeDeliveryThreshold ? 0 : 200;
-  const total = subtotal + deliveryFee;
-  const remainingForFree = Math.max(0, freeDeliveryThreshold - subtotal);
 
-  const handleCheckoutSubmit = (e: React.FormEvent) => {
+  let discount = 0;
+  if (appliedPromo === 'HIKMAT10') {
+    discount = Math.round(subtotal * 0.1);
+  } else if (appliedPromo === 'KARAR200') {
+    discount = Math.min(subtotal, 200);
+  }
+
+  const discountedSubtotal = Math.max(0, subtotal - discount);
+  const deliveryFee =
+    subtotal === 0 || appliedPromo === 'FREESHIP' || subtotal >= freeDeliveryThreshold ? 0 : 200;
+  const total = discountedSubtotal + deliveryFee;
+  const remainingForFree = Math.max(0, freeDeliveryThreshold - subtotal);
+  const progressPercent = Math.min(100, Math.round((subtotal / freeDeliveryThreshold) * 100));
+
+  const applyPromoCode = (rawCode: string) => {
+    const code = rawCode.trim().toUpperCase();
+    if (!code) {
+      setPromoError('Please enter a promo code.');
+      return;
+    }
+    if (code === 'HIKMAT10' || code === 'KARAR200' || code === 'FREESHIP') {
+      setAppliedPromo(code);
+      setPromoInput(code);
+      setPromoError('');
+      onNotify(`Promo code ${code} applied!`);
+    } else {
+      setPromoError('Invalid code. Try HIKMAT10, KARAR200, or FREESHIP.');
+    }
+  };
+
+  const handleCopyWhatsApp = async () => {
+    const lines = items.map(
+      (i) => `- ${i.name} x${i.quantity} (Rs. ${(i.price * i.quantity).toLocaleString()})`
+    );
+    const summaryText =
+      items.length > 0
+        ? `Assalam-o-Alaikum Karar Matab!\nOrder Summary:\n${lines.join('\n')}\nSubtotal: Rs. ${subtotal.toLocaleString()}${
+            discount > 0 ? `\nPromo (${appliedPromo}): -Rs. ${discount.toLocaleString()}` : ''
+          }\nDelivery Charges: ${
+            deliveryFee === 0 ? 'FREE' : `Rs. ${deliveryFee.toLocaleString()}`
+          }\nTotal Payable (COD): Rs. ${total.toLocaleString()}`
+        : 'Assalam-o-Alaikum Karar Matab! I would like to inquire about your Unani herbal remedies.';
+
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(summaryText);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = summaryText;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      setCopiedWhatsApp(true);
+      onNotify('Order copied for WhatsApp!');
+      window.setTimeout(() => setCopiedWhatsApp(false), 2200);
+    } catch {
+      onNotify('Could not copy automatically.');
+    }
+  };
+
+  const handleContinueToPayment = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim() || !phone.trim() || !city.trim() || !address.trim()) {
-      setError('Please complete your name, phone number, city, and delivery address.');
+    if (!name.trim() || !phone.trim() || !addressLine1.trim() || !city.trim()) {
+      setError('Please enter your Full Name, Phone Number, Address Line 1, and City.');
       return;
     }
     setError('');
-    const order = onPlaceOrder({
-      customerName: name.trim(),
-      phone: phone.trim(),
-      city: city.trim(),
-      address: address.trim(),
-      items,
-      total,
-    });
+    if (!onlineAccountNumber.trim()) {
+      setOnlineAccountNumber(phone.trim());
+    }
+    if (saveInfo) {
+      try {
+        localStorage.setItem(
+          'karar_matab_checkout_info',
+          JSON.stringify({
+            email: email.trim(),
+            name: name.trim(),
+            phone: phone.trim(),
+            addressLine1: addressLine1.trim(),
+            addressLine2: addressLine2.trim(),
+            city: city.trim(),
+            province,
+            postalCode: postalCode.trim(),
+            country,
+          })
+        );
+      } catch {
+        // ignore storage errors
+      }
+    }
+    setCheckoutStep(2);
+  };
+
+  const paymentLabel =
+    paymentMethod === 'cod'
+      ? 'Cash on Delivery'
+      : paymentMethod === 'wallet'
+      ? `JazzCash / Easypaisa${onlineAccountNumber.trim() ? ` (${onlineAccountNumber.trim()})` : ''}`
+      : `Bank Transfer (IBFT)${onlineAccountNumber.trim() ? ` (${onlineAccountNumber.trim()})` : ''}`;
+
+  const handleCheckoutSubmit = (sendViaWhatsAppNow = false) => {
+    if (!name.trim() || !phone.trim() || !city.trim() || !addressLine1.trim()) {
+      setError('Please complete your shipping information.');
+      setCheckoutStep(1);
+      return;
+    }
+    if (paymentMethod !== 'cod' && onlineAccountNumber.replace(/[^0-9]/g, '').length < 7) {
+      setError('Please enter your mobile / account number for online payment.');
+      setCheckoutStep(2);
+      return;
+    }
+    setError('');
+    const formattedAddress = [
+      addressLine1.trim(),
+      addressLine2.trim(),
+      province,
+      postalCode.trim(),
+      country,
+    ]
+      .filter(Boolean)
+      .join(', ');
+
+    const effectivePhone =
+      paymentMethod !== 'cod' && onlineAccountNumber.trim()
+        ? onlineAccountNumber.trim()
+        : phone.trim();
+
+    const order = onPlaceOrder(
+      {
+        customerName: name.trim(),
+        phone: effectivePhone,
+        city: city.trim(),
+        address: formattedAddress,
+        items,
+        total,
+      },
+      true
+    );
+
+    if (sendViaWhatsAppNow) {
+      const lines = items.map(
+        (i) => `- ${i.name} x${i.quantity} (Rs. ${(i.price * i.quantity).toLocaleString()})`
+      );
+      const waText = [
+        `Assalam-o-Alaikum Karar Matab!`,
+        `Order #${order.orderId} Confirmed (${paymentLabel})`,
+        `Name: ${name.trim()}`,
+        `Mobile / Account No: ${effectivePhone}`,
+        onlineTxnRef.trim() ? `Transaction / Ref ID: ${onlineTxnRef.trim()}` : '',
+        `City: ${city.trim()}`,
+        `Address: ${formattedAddress}`,
+        `Items:\n${lines.join('\n')}`,
+        `Total Payable: Rs. ${total.toLocaleString()}`,
+      ]
+        .filter(Boolean)
+        .join('\n');
+      launchWhatsAppLink(buildWhatsAppOrderUrl(waText));
+    }
+
+    setSubmittedPaymentLabel(paymentLabel);
     setCompletedOrder(order);
+    setAppliedPromo(null);
+    setPromoInput('');
+    setCheckoutStep(1);
     setStep('success');
   };
 
   const resetAndClose = () => {
+    setActiveTab('bag');
     setStep('cart');
+    setCheckoutStep(1);
     setCompletedOrder(null);
+    setError('');
     onClose();
   };
 
-  const whatsappSummary =
-    items.length > 0
-      ? `Assalam-o-Alaikum Karar Matab! I would like to order:\n${items
-          .map((i) => `- ${i.name} x${i.quantity} (PKR ${(i.price * i.quantity).toLocaleString()})`)
-          .join('\n')}\nTotal: PKR ${total.toLocaleString()} (Cash on Delivery)`
-      : 'Assalam-o-Alaikum Karar Matab! I would like to inquire about your Unani herbal remedies.';
+  const handleSaveFromCart = (item: CartItem) => {
+    const product: Product = {
+      id: item.id,
+      name: item.name,
+      subtitle: item.subtitle,
+      price: item.price,
+      originalPrice: item.originalPrice,
+      image: item.image,
+      category: 'Pure Herbal Care',
+      description: item.customItems
+        ? `Includes: ${item.customItems.join(', ')}`
+        : `${item.name} — 100% pure Unani formulation by Karar Matab.`,
+      benefits: ['100% Pure Botanicals', 'Cash on Delivery Nationwide'],
+      section: 'bestselling-top',
+    };
+    onToggleSaveProduct(product);
+  };
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/50 backdrop-blur-[1px]" onClick={resetAndClose}>
-      <div
-        className="w-full max-w-md bg-white h-full shadow-2xl flex flex-col"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="bg-[#054223] text-white px-5 py-4 flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <ShoppingBag className="w-5 h-5 text-yellow-400" />
-            <h2 className="font-bold text-base">
-              {step === 'cart' && `Your Herbal Basket (${items.reduce((s, i) => s + i.quantity, 0)})`}
-              {step === 'checkout' && 'Cash on Delivery Checkout'}
-              {step === 'success' && 'Order Confirmed'}
-            </h2>
-          </div>
-          <button
-            onClick={resetAndClose}
-            aria-label="Close cart"
-            className="p-1.5 rounded-full hover:bg-white/10 transition-colors cursor-pointer"
+    <AnimatePresence>
+      {isOpen && activeTab === 'bag' && step === 'checkout' && (
+        <motion.div
+          key="checkout-backdrop"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.22 }}
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/55 backdrop-blur-[2px]"
+          onClick={resetAndClose}
+        >
+          <motion.div
+            key="checkout-modal"
+            initial={{ opacity: 0, scale: 0.96, y: 12 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.96, y: 10 }}
+            transition={{ duration: 0.28, ease: EASE_PREMIUM }}
+            className="bg-white rounded-2xl shadow-2xl max-w-4xl w-full max-h-[92vh] overflow-y-auto border border-gray-200"
+            onClick={(e) => e.stopPropagation()}
           >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        {step === 'cart' && (
-          <>
-            <div className="bg-[#fef4d0] px-5 py-2.5 border-b border-amber-200/70 text-xs font-medium text-[#143d1f] flex items-center gap-2">
-              <Truck className="w-4 h-4 text-[#074d1b] shrink-0" />
-              {subtotal >= freeDeliveryThreshold ? (
-                <span>Congratulations! You qualify for <strong>FREE Delivery</strong>.</span>
-              ) : (
-                <span>
-                  Add <strong>PKR {remainingForFree.toLocaleString()}</strong> more for Free Delivery over Rs. 2,000!
+          {/* Top Brand & Navigation Header */}
+          <div className="px-6 sm:px-8 pt-5 pb-4 border-b border-gray-100 space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <div className="w-7 h-7 rounded-lg bg-[#054223] text-[#dcb555] flex items-center justify-center">
+                  <Leaf className="w-4 h-4" />
+                </div>
+                <span className="font-extrabold text-sm sm:text-base tracking-wider text-gray-900 uppercase">
+                  Karar Matab
                 </span>
-              )}
+              </div>
+              <button
+                type="button"
+                onClick={resetAndClose}
+                aria-label="Close checkout"
+                className="p-1.5 rounded-full text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-5 space-y-3">
-              {items.length === 0 ? (
-                <div className="text-center py-16 px-4">
-                  <div className="w-16 h-16 rounded-full bg-[#e8f5e3] text-[#074d1b] flex items-center justify-center mx-auto mb-4">
-                    <ShoppingBag className="w-8 h-8" />
-                  </div>
-                  <p className="font-bold text-gray-800 text-base mb-1">Your herbal basket is empty</p>
-                  <p className="text-sm text-gray-500 mb-5">
-                    Explore pure Unani remedies, bundle deals, or build a custom 3-piece basket to save 30%.
-                  </p>
-                  <button
-                    onClick={resetAndClose}
-                    className="px-5 py-2.5 rounded-lg bg-[#074d1b] text-white text-sm font-semibold hover:bg-[#053b14] transition-colors cursor-pointer"
-                  >
-                    Browse Herbal Remedies
-                  </button>
-                </div>
-              ) : (
-                items.map((item) => (
-                  <div
-                    key={item.id}
-                    className="flex gap-3 p-3 rounded-xl border border-gray-200 bg-white shadow-xs"
-                  >
-                    <img
-                      src={item.image}
-                      alt={item.name}
-                      className="w-16 h-16 object-contain rounded-lg bg-[#fafafa] border border-gray-100 p-1 shrink-0"
-                    />
-                    <div className="flex-1 min-w-0">
-                      <h3 className="font-semibold text-sm text-gray-900 truncate">{item.name}</h3>
-                      {item.subtitle && <p className="text-xs text-gray-500">{item.subtitle}</p>}
-                      {item.customItems && (
-                        <p className="text-[11px] text-[#074d1b] mt-0.5 line-clamp-2">
-                          Includes: {item.customItems.join(', ')}
-                        </p>
-                      )}
-                      <div className="flex items-center justify-between mt-2">
-                        <span className="font-bold text-sm text-[#054223] tabular-nums">
-                          PKR {(item.price * item.quantity).toLocaleString()}
+            <div className="flex items-center justify-between text-xs">
+              <button
+                type="button"
+                onClick={() => {
+                  setStep('cart');
+                  setCheckoutStep(1);
+                  setError('');
+                }}
+                className="inline-flex items-center gap-1.5 font-semibold text-[#074d1b] hover:underline cursor-pointer"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Back to Cart</span>
+              </button>
+              <span className="inline-flex items-center gap-1.5 text-gray-500 font-medium">
+                <Lock className="w-3.5 h-3.5 text-[#074d1b]" />
+                <span>Secure Checkout</span>
+              </span>
+            </div>
+          </div>
+
+          {/* Main 2-Column Checkout Body */}
+          <div className="px-6 sm:px-8 py-6 grid grid-cols-1 lg:grid-cols-[1.2fr_0.95fr] gap-8 items-start">
+            {/* Left Column: Multi-step Checkout Form */}
+            <div>
+              <h2 className="text-2xl font-extrabold text-gray-900 tracking-tight mb-5">Checkout</h2>
+
+              {/* 3-Step Indicator: Shipping -> Payment -> Review */}
+              <div className="flex items-center gap-2 sm:gap-3 mb-7">
+                {[
+                  { num: 1 as const, label: 'Shipping' },
+                  { num: 2 as const, label: 'Payment' },
+                  { num: 3 as const, label: 'Review' },
+                ].map((s, idx) => {
+                  const isActive = checkoutStep === s.num;
+                  const isCompleted = checkoutStep > s.num;
+                  return (
+                    <React.Fragment key={s.num}>
+                      <button
+                        type="button"
+                        disabled={s.num > checkoutStep}
+                        onClick={() => {
+                          if (s.num < checkoutStep) setCheckoutStep(s.num);
+                        }}
+                        className={`inline-flex items-center gap-2 text-xs font-semibold transition-colors ${
+                          s.num < checkoutStep ? 'cursor-pointer' : 'cursor-default'
+                        }`}
+                      >
+                        <span
+                          className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold border transition-colors ${
+                            isActive || isCompleted
+                              ? 'bg-[#074d1b] border-[#074d1b] text-white'
+                              : 'bg-white border-gray-300 text-gray-400'
+                          }`}
+                        >
+                          {isCompleted ? <Check className="w-3.5 h-3.5" /> : s.num}
                         </span>
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            onClick={() => onUpdateQty(item.id, -1)}
-                            aria-label="Decrease quantity"
-                            className="w-6 h-6 rounded border border-gray-200 flex items-center justify-center hover:bg-gray-100 cursor-pointer"
-                          >
-                            <Minus className="w-3 h-3" />
-                          </button>
-                          <span className="w-6 text-center text-xs font-bold tabular-nums">{item.quantity}</span>
-                          <button
-                            onClick={() => onUpdateQty(item.id, 1)}
-                            aria-label="Increase quantity"
-                            className="w-6 h-6 rounded border border-gray-200 flex items-center justify-center hover:bg-gray-100 cursor-pointer"
-                          >
-                            <Plus className="w-3 h-3" />
-                          </button>
-                          <button
-                            onClick={() => onRemove(item.id)}
-                            aria-label="Remove item"
-                            className="ml-1 p-1 text-gray-400 hover:text-red-600 cursor-pointer"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
+                        <span
+                          className={
+                            isActive
+                              ? 'text-[#074d1b] font-bold'
+                              : isCompleted
+                              ? 'text-gray-800'
+                              : 'text-gray-400'
+                          }
+                        >
+                          {s.label}
+                        </span>
+                      </button>
+                      {idx < 2 && <div className="flex-1 h-px bg-gray-200 min-w-[16px]" />}
+                    </React.Fragment>
+                  );
+                })}
+              </div>
+
+              {error && (
+                <p className="mb-4 text-xs text-red-600 bg-red-50 border border-red-200 rounded-lg px-3.5 py-2.5">
+                  {error}
+                </p>
+              )}
+
+              {/* STEP 1: SHIPPING */}
+              {checkoutStep === 1 && (
+                <form onSubmit={handleContinueToPayment} className="space-y-5">
+                  <div className="space-y-2.5">
+                    <h3 className="text-xs font-bold text-gray-900">Contact Information</h3>
+                    <div className="grid sm:grid-cols-2 gap-3">
+                      <div className="rounded-xl border border-gray-200 px-3.5 py-2 focus-within:border-[#074d1b] transition-colors">
+                        <label className="block text-[11px] font-medium text-gray-500">
+                          Email address (optional)
+                        </label>
+                        <input
+                          type="email"
+                          value={email}
+                          onChange={(e) => setEmail(e.target.value)}
+                          placeholder="youremail@example.com"
+                          className="w-full text-xs text-gray-900 placeholder:text-gray-400 focus:outline-none mt-0.5 bg-transparent"
+                        />
+                      </div>
+                      <div className="rounded-xl border border-gray-200 px-3.5 py-2 focus-within:border-[#074d1b] transition-colors">
+                        <label className="block text-[11px] font-medium text-gray-500">
+                          Mobile / WhatsApp *
+                        </label>
+                        <input
+                          type="tel"
+                          required
+                          value={phone}
+                          onChange={(e) => setPhone(e.target.value)}
+                          placeholder="03XX-XXXXXXX"
+                          className="w-full text-xs text-gray-900 placeholder:text-gray-400 focus:outline-none mt-0.5 bg-transparent"
+                        />
                       </div>
                     </div>
                   </div>
-                ))
+
+                  <div className="space-y-3">
+                    <h3 className="text-xs font-bold text-gray-900">Shipping Address</h3>
+
+                    <div className="rounded-xl border border-gray-200 px-3.5 py-2 focus-within:border-[#074d1b] transition-colors">
+                      <label className="block text-[11px] font-medium text-gray-500">Full Name *</label>
+                      <input
+                        type="text"
+                        required
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                        placeholder="e.g. Muhammad Ahmed"
+                        className="w-full text-xs text-gray-900 placeholder:text-gray-400 focus:outline-none mt-0.5 bg-transparent"
+                      />
+                    </div>
+
+                    <div className="rounded-xl border border-gray-200 px-3.5 py-2 focus-within:border-[#074d1b] transition-colors">
+                      <label className="block text-[11px] font-medium text-gray-500">Address Line 1 *</label>
+                      <input
+                        type="text"
+                        required
+                        value={addressLine1}
+                        onChange={(e) => setAddressLine1(e.target.value)}
+                        placeholder="House number and street name"
+                        className="w-full text-xs text-gray-900 placeholder:text-gray-400 focus:outline-none mt-0.5 bg-transparent"
+                      />
+                    </div>
+
+                    <div className="rounded-xl border border-gray-200 px-3.5 py-2 focus-within:border-[#074d1b] transition-colors">
+                      <label className="block text-[11px] font-medium text-gray-500">
+                        Address Line 2 (Optional)
+                      </label>
+                      <input
+                        type="text"
+                        value={addressLine2}
+                        onChange={(e) => setAddressLine2(e.target.value)}
+                        placeholder="Apartment, sector, landmark, etc."
+                        className="w-full text-xs text-gray-900 placeholder:text-gray-400 focus:outline-none mt-0.5 bg-transparent"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="rounded-xl border border-gray-200 px-3.5 py-2 focus-within:border-[#074d1b] transition-colors">
+                        <label className="block text-[11px] font-medium text-gray-500">City *</label>
+                        <input
+                          type="text"
+                          required
+                          value={city}
+                          onChange={(e) => setCity(e.target.value)}
+                          placeholder="Islamabad, Lahore..."
+                          className="w-full text-xs text-gray-900 placeholder:text-gray-400 focus:outline-none mt-0.5 bg-transparent"
+                        />
+                      </div>
+                      <div className="rounded-xl border border-gray-200 px-3.5 py-2 focus-within:border-[#074d1b] transition-colors">
+                        <label className="block text-[11px] font-medium text-gray-500">
+                          State / Province
+                        </label>
+                        <select
+                          value={province}
+                          onChange={(e) => setProvince(e.target.value)}
+                          className="w-full text-xs font-medium text-gray-900 focus:outline-none mt-0.5 bg-transparent cursor-pointer"
+                        >
+                          <option value="Punjab">Punjab</option>
+                          <option value="Sindh">Sindh</option>
+                          <option value="Islamabad (ICT)">Islamabad (ICT)</option>
+                          <option value="Khyber Pakhtunkhwa">Khyber Pakhtunkhwa</option>
+                          <option value="Balochistan">Balochistan</option>
+                          <option value="Gilgit-Baltistan">Gilgit-Baltistan</option>
+                          <option value="Azad Kashmir">Azad Kashmir</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="rounded-xl border border-gray-200 px-3.5 py-2 focus-within:border-[#074d1b] transition-colors">
+                        <label className="block text-[11px] font-medium text-gray-500">
+                          ZIP / Postal Code
+                        </label>
+                        <input
+                          type="text"
+                          value={postalCode}
+                          onChange={(e) => setPostalCode(e.target.value)}
+                          placeholder="e.g. 44000"
+                          className="w-full text-xs text-gray-900 placeholder:text-gray-400 focus:outline-none mt-0.5 bg-transparent"
+                        />
+                      </div>
+                      <div className="rounded-xl border border-gray-200 px-3.5 py-2 focus-within:border-[#074d1b] transition-colors">
+                        <label className="block text-[11px] font-medium text-gray-500">Country</label>
+                        <select
+                          value={country}
+                          onChange={(e) => setCountry(e.target.value)}
+                          className="w-full text-xs font-semibold text-gray-900 focus:outline-none mt-0.5 bg-transparent cursor-pointer"
+                        >
+                          <option value="Pakistan">Pakistan</option>
+                          <option value="UAE">UAE</option>
+                          <option value="Saudi Arabia">Saudi Arabia</option>
+                          <option value="United Kingdom">United Kingdom</option>
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+
+                  <label className="flex items-center gap-2.5 text-xs text-gray-700 cursor-pointer select-none pt-1">
+                    <input
+                      type="checkbox"
+                      checked={saveInfo}
+                      onChange={(e) => setSaveInfo(e.target.checked)}
+                      className="w-4 h-4 rounded accent-[#074d1b] cursor-pointer"
+                    />
+                    <span>Save this information for next time</span>
+                  </label>
+
+                  <motion.button
+                    whileHover={{ scale: 1.01 }}
+                    whileTap={{ scale: 0.98 }}
+                    type="submit"
+                    className="btn-sheen w-full py-3.5 rounded-xl bg-[#074d1b] hover:bg-[#053b14] text-white font-bold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                  >
+                    <span>Continue to Payment</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </motion.button>
+                </form>
+              )}
+
+              {/* STEP 2: PAYMENT */}
+              {checkoutStep === 2 && (
+                <div className="space-y-4">
+                  <h3 className="text-xs font-bold text-gray-900">Select Payment Method</h3>
+
+                  <div className="space-y-2.5">
+                    {[
+                      {
+                        id: 'cod' as const,
+                        title: 'Cash on Delivery (COD)',
+                        desc: 'Pay in cash upon parcel arrival anywhere in Pakistan',
+                        icon: <Banknote className="w-4 h-4 text-[#074d1b]" />,
+                      },
+                      {
+                        id: 'wallet' as const,
+                        title: 'JazzCash / Easypaisa',
+                        desc: 'Add your number & send order on dedicated online payment page →',
+                        icon: <Smartphone className="w-4 h-4 text-[#074d1b]" />,
+                      },
+                      {
+                        id: 'bank' as const,
+                        title: 'Direct Bank Transfer (IBFT)',
+                        desc: 'Meezan Bank Ltd — open dedicated online payment page →',
+                        icon: <CreditCard className="w-4 h-4 text-[#074d1b]" />,
+                      },
+                    ].map((opt) => {
+                      const active = paymentMethod === opt.id;
+                      const openDedicatedNextPage = (method: 'jazzcash' | 'bank') => {
+                        if (!onOpenPaymentPage) return false;
+                        const formattedAddress = [
+                          addressLine1.trim(),
+                          addressLine2.trim(),
+                          province,
+                          postalCode.trim(),
+                          country,
+                        ]
+                          .filter(Boolean)
+                          .join(', ');
+                        onClose();
+                        onOpenPaymentPage({
+                          method,
+                          name: name.trim(),
+                          phone: (onlineAccountNumber || phone).trim(),
+                          email: email.trim(),
+                          city: city.trim(),
+                          address: formattedAddress,
+                          appliedPromo,
+                          discount,
+                          deliveryFee,
+                          total,
+                          items,
+                        });
+                        return true;
+                      };
+
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => {
+                            setPaymentMethod(opt.id);
+                            setError('');
+                            if (opt.id !== 'cod') {
+                              if (
+                                openDedicatedNextPage(
+                                  opt.id === 'wallet' ? 'jazzcash' : 'bank'
+                                )
+                              ) {
+                                return;
+                              }
+                              if (!onlineAccountNumber.trim() && phone.trim()) {
+                                setOnlineAccountNumber(phone.trim());
+                              }
+                            }
+                          }}
+                          className={`w-full text-left p-4 rounded-xl border transition-all flex items-start gap-3 cursor-pointer ${
+                            active
+                              ? 'border-[#074d1b] bg-[#f4faf5] ring-1 ring-[#074d1b]/30'
+                              : 'border-gray-200 bg-white hover:border-gray-300'
+                          }`}
+                        >
+                          <div
+                            className={`mt-0.5 w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
+                              active ? 'border-[#074d1b]' : 'border-gray-300'
+                            }`}
+                          >
+                            {active && <span className="w-2 h-2 rounded-full bg-[#074d1b]" />}
+                          </div>
+                          <div className="flex-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2">
+                                {opt.icon}
+                                <span className="text-xs font-bold text-gray-900">{opt.title}</span>
+                              </div>
+                              {opt.id !== 'cod' && (
+                                <span className="text-[10px] font-bold text-[#074d1b] bg-[#e6f4ea] px-2 py-0.5 rounded-full">
+                                  Next Page →
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[11px] text-gray-500 mt-1">{opt.desc}</p>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {paymentMethod !== 'cod' && (
+                    <motion.div
+                      initial={{ opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.22, ease: EASE_PREMIUM }}
+                      className="p-4 rounded-xl border border-[#1db344]/40 bg-[#f4fbf5] space-y-3"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs font-bold text-[#054223]">
+                          {paymentMethod === 'wallet'
+                            ? 'Add Your JazzCash / Easypaisa Number'
+                            : 'Add Your Mobile / Bank Account Number'}
+                        </p>
+                        <span className="text-[10px] font-bold text-[#1db344] uppercase">
+                          Next Page
+                        </span>
+                      </div>
+                      <motion.button
+                        whileHover={{ scale: 1.01 }}
+                        whileTap={{ scale: 0.98 }}
+                        type="button"
+                        onClick={() => {
+                          if (onOpenPaymentPage) {
+                            const formattedAddress = [
+                              addressLine1.trim(),
+                              addressLine2.trim(),
+                              province,
+                              postalCode.trim(),
+                              country,
+                            ]
+                              .filter(Boolean)
+                              .join(', ');
+                            onClose();
+                            onOpenPaymentPage({
+                              method: paymentMethod === 'wallet' ? 'jazzcash' : 'bank',
+                              name: name.trim(),
+                              phone: (onlineAccountNumber || phone).trim(),
+                              email: email.trim(),
+                              city: city.trim(),
+                              address: formattedAddress,
+                              appliedPromo,
+                              discount,
+                              deliveryFee,
+                              total,
+                              items,
+                            });
+                          } else {
+                            handleCheckoutSubmit(true);
+                          }
+                        }}
+                        className="btn-sheen w-full py-2.5 px-4 rounded-xl bg-[#1db344] hover:bg-[#189b39] text-white font-bold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                      >
+                        <MessageCircle className="w-4 h-4" />
+                        <span>Open Online Payment Page →</span>
+                      </motion.button>
+                    </motion.div>
+                  )}
+
+                  <div className="grid grid-cols-[auto_1fr] gap-3 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setCheckoutStep(1)}
+                      className="px-4 py-3 rounded-xl border border-gray-200 text-gray-700 font-bold text-xs hover:bg-gray-50 cursor-pointer"
+                    >
+                      ← Back
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (paymentMethod !== 'cod' && onOpenPaymentPage) {
+                          const formattedAddress = [
+                            addressLine1.trim(),
+                            addressLine2.trim(),
+                            province,
+                            postalCode.trim(),
+                            country,
+                          ]
+                            .filter(Boolean)
+                            .join(', ');
+                          onClose();
+                          onOpenPaymentPage({
+                            method: paymentMethod === 'wallet' ? 'jazzcash' : 'bank',
+                            name: name.trim(),
+                            phone: (onlineAccountNumber || phone).trim(),
+                            email: email.trim(),
+                            city: city.trim(),
+                            address: formattedAddress,
+                            appliedPromo,
+                            discount,
+                            deliveryFee,
+                            total,
+                            items,
+                          });
+                          return;
+                        }
+                        setError('');
+                        setCheckoutStep(3);
+                      }}
+                      className="py-3 rounded-xl bg-[#074d1b] hover:bg-[#053b14] text-white font-bold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                    >
+                      <span>
+                        {paymentMethod === 'cod'
+                          ? 'Continue to Review'
+                          : 'Continue to Online Payment'}
+                      </span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* STEP 3: REVIEW */}
+              {checkoutStep === 3 && (
+                <div className="space-y-4">
+                  <div className="p-4 rounded-xl border border-gray-200 bg-[#fafafa] space-y-3 text-xs">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-gray-900">Shipping To</span>
+                      <button
+                        type="button"
+                        onClick={() => setCheckoutStep(1)}
+                        className="text-[#074d1b] font-bold hover:underline cursor-pointer"
+                      >
+                        Edit
+                      </button>
+                    </div>
+                    <div className="text-gray-600 space-y-0.5">
+                      <p className="font-semibold text-gray-900">
+                        {name} · {phone}
+                      </p>
+                      <p>
+                        {addressLine1}
+                        {addressLine2 ? `, ${addressLine2}` : ''}, {city}, {province}
+                        {postalCode ? ` ${postalCode}` : ''}, {country}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="p-4 rounded-xl border border-gray-200 bg-[#fafafa] space-y-2 text-xs">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-gray-900">Payment Method</span>
+                      <button
+                        type="button"
+                        onClick={() => setCheckoutStep(2)}
+                        className="text-[#074d1b] font-bold hover:underline cursor-pointer"
+                      >
+                        Edit
+                      </button>
+                    </div>
+                    <p className="text-gray-700 font-medium">{paymentLabel}</p>
+                  </div>
+
+                  <div className="grid grid-cols-[auto_1fr] gap-3 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setCheckoutStep(2)}
+                      className="px-4 py-3 rounded-xl border border-gray-200 text-gray-700 font-bold text-xs hover:bg-gray-50 cursor-pointer"
+                    >
+                      ← Back
+                    </button>
+                    <motion.button
+                      whileHover={{ scale: 1.01 }}
+                      whileTap={{ scale: 0.98 }}
+                      type="button"
+                      onClick={() => handleCheckoutSubmit(paymentMethod !== 'cod')}
+                      className="btn-sheen py-3.5 rounded-xl bg-[#074d1b] hover:bg-[#053b14] text-white font-bold text-sm transition-colors cursor-pointer"
+                    >
+                      Confirm Order (Rs. {total.toLocaleString()})
+                    </motion.button>
+                  </div>
+                </div>
               )}
             </div>
 
-            {items.length > 0 && (
-              <div className="p-5 border-t border-gray-200 bg-gray-50 space-y-3">
-                <div className="space-y-1 text-sm">
-                  <div className="flex justify-between text-gray-600">
-                    <span>Subtotal</span>
-                    <span className="font-medium tabular-nums">PKR {subtotal.toLocaleString()}</span>
-                  </div>
-                  <div className="flex justify-between text-gray-600">
-                    <span>Delivery</span>
-                    <span className="font-medium text-[#074d1b] tabular-nums">
-                      {deliveryFee === 0 ? 'FREE' : `PKR ${deliveryFee}`}
+            {/* Right Column: Order Summary Card */}
+            <div className="rounded-2xl border border-gray-200 p-6 bg-white space-y-5">
+              <h3 className="text-base font-extrabold text-gray-900">Order Summary</h3>
+
+              <div className="space-y-4 max-h-60 overflow-y-auto pr-1">
+                {items.map((item) => (
+                  <div key={item.id} className="flex items-center gap-3.5">
+                    <div className="w-14 h-14 rounded-xl bg-[#fafafa] border border-gray-100 p-1.5 flex items-center justify-center shrink-0">
+                      <img
+                        src={item.image}
+                        alt={item.name}
+                        className="max-w-full max-h-full object-contain"
+                      />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-xs font-bold text-gray-900 truncate">{item.name}</p>
+                      {item.subtitle && (
+                        <p className="text-[11px] text-gray-500 truncate">{item.subtitle}</p>
+                      )}
+                      <p className="text-[11px] text-gray-500 mt-0.5">Qty: {item.quantity}</p>
+                    </div>
+                    <span className="text-xs font-bold text-gray-900 tabular-nums shrink-0">
+                      Rs. {(item.price * item.quantity).toLocaleString()}
                     </span>
                   </div>
-                  <div className="flex justify-between text-base font-bold text-gray-900 pt-1.5 border-t border-gray-200">
-                    <span>Total (COD)</span>
-                    <span className="tabular-nums">PKR {total.toLocaleString()}</span>
+                ))}
+              </div>
+
+              <div className="border-t border-gray-100 pt-4 space-y-2.5 text-xs">
+                <div className="flex justify-between text-gray-600">
+                  <span>Subtotal</span>
+                  <span className="font-semibold text-gray-900 tabular-nums">
+                    Rs. {subtotal.toLocaleString()}
+                  </span>
+                </div>
+                <div className="flex justify-between text-gray-600">
+                  <span>Shipping</span>
+                  <span className="font-semibold text-gray-900 tabular-nums">
+                    {deliveryFee === 0 ? 'Rs. 0' : `Rs. ${deliveryFee.toLocaleString()}`}
+                  </span>
+                </div>
+                {discount > 0 && (
+                  <div className="flex justify-between text-[#074d1b] font-semibold">
+                    <span>Discount ({appliedPromo})</span>
+                    <span className="tabular-nums">-Rs. {discount.toLocaleString()}</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="border-t border-gray-100 pt-4 flex items-center justify-between">
+                <span className="text-sm font-bold text-gray-900">Total</span>
+                <span className="text-xl font-extrabold text-[#074d1b] tabular-nums">
+                  Rs. {total.toLocaleString()}
+                </span>
+              </div>
+
+              <div className="border-t border-gray-100 pt-4 grid grid-cols-3 gap-2 text-center">
+                <div className="flex flex-col items-center gap-1.5">
+                  <ShieldCheck className="w-5 h-5 text-[#074d1b]" />
+                  <span className="text-[11px] text-gray-600 leading-tight">
+                    Secure
+                    <br />
+                    Checkout
+                  </span>
+                </div>
+                <div className="flex flex-col items-center gap-1.5">
+                  <Truck className="w-5 h-5 text-[#074d1b]" />
+                  <span className="text-[11px] text-gray-600 leading-tight">
+                    Free
+                    <br />
+                    Shipping
+                  </span>
+                </div>
+                <div className="flex flex-col items-center gap-1.5">
+                  <RotateCcw className="w-5 h-5 text-[#074d1b]" />
+                  <span className="text-[11px] text-gray-600 leading-tight">
+                    Easy
+                    <br />
+                    Returns
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </motion.div>
+      </motion.div>
+      )}
+
+      {isOpen && !(activeTab === 'bag' && step === 'checkout') && (
+        <motion.div
+          key="drawer-backdrop"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.22 }}
+          className="fixed inset-0 z-50 flex justify-end bg-black/50 backdrop-blur-[1px]"
+          onClick={resetAndClose}
+        >
+          <motion.div
+            key="drawer-panel"
+            initial={{ x: '100%' }}
+            animate={{ x: 0 }}
+            exit={{ x: '100%' }}
+            transition={{ duration: 0.32, ease: EASE_PREMIUM }}
+            className="w-full max-w-[420px] bg-white h-full shadow-2xl flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+        {/* Header + 3-Tab Switcher */}
+        <div className="bg-[#054223] text-white px-5 pt-4 pb-3.5 space-y-3.5 shrink-0">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <ShoppingBag className="w-5 h-5 text-[#dcb555]" />
+              <h2 className="font-bold text-base tracking-tight">Karar Matab Store</h2>
+            </div>
+            <button
+              onClick={resetAndClose}
+              aria-label="Close cart"
+              className="p-1.5 rounded-full text-white/85 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#032d18]">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('bag');
+                if (step === 'success') setStep('cart');
+              }}
+              className={`py-2 px-2 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                activeTab === 'bag'
+                  ? 'bg-[#dcb555] text-[#142611] shadow-xs'
+                  : 'text-white/90 hover:text-white'
+              }`}
+            >
+              Bag ({bagCount})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('saved')}
+              className={`py-2 px-2 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                activeTab === 'saved'
+                  ? 'bg-[#dcb555] text-[#142611] shadow-xs'
+                  : 'text-white/90 hover:text-white'
+              }`}
+            >
+              Saved ({savedItems.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('orders')}
+              className={`py-2 px-2 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                activeTab === 'orders'
+                  ? 'bg-[#dcb555] text-[#142611] shadow-xs'
+                  : 'text-white/90 hover:text-white'
+              }`}
+            >
+              Orders ({orders.length})
+            </button>
+          </div>
+        </div>
+
+        {/* TAB 1: BAG */}
+        {activeTab === 'bag' && (
+          <>
+            {step === 'cart' && (
+              <>
+                {/* Free Delivery Progress Strip */}
+                <div className="bg-[#f8f1dc] px-5 py-3 border-b border-[#eadfc0] shrink-0">
+                  <div className="flex items-center gap-2 text-xs font-medium text-[#1b3a22]">
+                    <Truck className="w-4 h-4 text-[#074d1b] shrink-0" />
+                    {subtotal >= freeDeliveryThreshold ? (
+                      <span>
+                        Congratulations! You unlocked <strong className="font-bold">FREE Delivery</strong> over Rs. 2,000
+                      </span>
+                    ) : (
+                      <span>
+                        Add <strong className="font-bold text-[#053519]">Rs. {remainingForFree.toLocaleString()}</strong> more for Free Delivery Over Rs. 2,000
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-2 h-1.5 w-full rounded-full bg-[#e3d7b8] overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-[#074d1b] transition-all duration-300"
+                      style={{ width: `${progressPercent}%` }}
+                    />
                   </div>
                 </div>
-                <button
-                  onClick={() => setStep('checkout')}
-                  className="w-full py-2.5 rounded-lg bg-[#074d1b] hover:bg-[#053b14] text-white font-bold text-sm transition-colors cursor-pointer"
-                >
-                  Proceed to Cash on Delivery Checkout
-                </button>
-                <a
-                  href={buildWhatsAppOrderUrl(whatsappSummary)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="w-full py-2.5 rounded-lg bg-[#19b34a] hover:bg-[#159a3f] text-white font-bold text-sm flex items-center justify-center gap-2 transition-colors"
-                >
-                  <MessageCircle className="w-4 h-4" />
-                  Order Directly on WhatsApp
-                </a>
+
+                {/* Items + Promo Area */}
+                <div className="flex-1 overflow-y-auto p-4 space-y-3.5 bg-white">
+                  {items.length === 0 ? (
+                    <div className="text-center py-14 px-4">
+                      <div className="w-16 h-16 rounded-full bg-[#e8f5e3] text-[#074d1b] flex items-center justify-center mx-auto mb-4">
+                        <ShoppingBag className="w-8 h-8" />
+                      </div>
+                      <p className="font-bold text-gray-900 text-base mb-1">Your herbal bag is empty</p>
+                      <p className="text-xs text-gray-500 mb-5 leading-relaxed">
+                        Explore pure Unani remedies, combo deals, or build a custom 3-piece basket to save 30%.
+                      </p>
+                      <button
+                        onClick={resetAndClose}
+                        className="px-5 py-2.5 rounded-lg bg-[#074d1b] text-white text-xs font-bold hover:bg-[#053b14] transition-colors cursor-pointer"
+                      >
+                        Browse Herbal Remedies
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      {items.map((item) => {
+                        const isSaved = savedItems.some((s) => s.id === item.id);
+                        return (
+                          <div
+                            key={item.id}
+                            className="flex gap-3.5 p-3.5 rounded-xl border border-gray-200 bg-white"
+                          >
+                            <div className="w-16 h-16 rounded-lg bg-[#fafafa] border border-gray-100 p-1.5 flex items-center justify-center shrink-0">
+                              <img
+                                src={item.image}
+                                alt={item.name}
+                                className="max-w-full max-h-full object-contain"
+                              />
+                            </div>
+                            <div className="flex-1 min-w-0">
+                              <h3 className="font-bold text-sm text-gray-900 leading-snug truncate">
+                                {item.name}
+                              </h3>
+                              {item.subtitle && (
+                                <p className="text-xs text-[#197254] font-medium mt-0.5 truncate">
+                                  {item.subtitle.startsWith('Pack:') ? item.subtitle : `Pack: ${item.subtitle}`}
+                                </p>
+                              )}
+                              {item.customItems && (
+                                <p className="text-[11px] text-[#197254] font-medium mt-0.5 line-clamp-2">
+                                  Includes: {item.customItems.join(', ')}
+                                </p>
+                              )}
+                              <div className="flex items-center justify-between mt-3">
+                                <span className="font-extrabold text-sm text-[#054223] tabular-nums">
+                                  Rs. {(item.price * item.quantity).toLocaleString()}
+                                </span>
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => onUpdateQty(item.id, -1)}
+                                    aria-label="Decrease quantity"
+                                    className="w-7 h-7 rounded-md border border-gray-200 flex items-center justify-center text-gray-600 hover:bg-gray-50 cursor-pointer"
+                                  >
+                                    <Minus className="w-3 h-3" />
+                                  </button>
+                                  <span className="w-6 text-center text-xs font-bold text-gray-900 tabular-nums">
+                                    {item.quantity}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => onUpdateQty(item.id, 1)}
+                                    aria-label="Increase quantity"
+                                    className="w-7 h-7 rounded-md border border-gray-200 flex items-center justify-center text-gray-600 hover:bg-gray-50 cursor-pointer"
+                                  >
+                                    <Plus className="w-3 h-3" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSaveFromCart(item)}
+                                    aria-label={isSaved ? 'Remove from saved' : 'Save for later'}
+                                    title={isSaved ? 'Saved' : 'Save for later'}
+                                    className={`ml-1 p-1 rounded transition-colors cursor-pointer ${
+                                      isSaved ? 'text-[#dcb555]' : 'text-gray-400 hover:text-[#074d1b]'
+                                    }`}
+                                  >
+                                    <Bookmark className={`w-4 h-4 ${isSaved ? 'fill-current' : ''}`} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => onRemove(item.id)}
+                                    aria-label="Remove item"
+                                    className="p-1 text-gray-400 hover:text-red-600 transition-colors cursor-pointer"
+                                  >
+                                    <Trash2 className="w-4 h-4" />
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+
+                      {/* Apply Promo Code Card */}
+                      <div className="p-4 rounded-xl border border-gray-200 bg-white space-y-3">
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-2 text-xs font-bold text-[#054223]">
+                            <Tag className="w-3.5 h-3.5 text-[#074d1b]" />
+                            <span>Apply Promo Code</span>
+                          </div>
+                          {appliedPromo && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setAppliedPromo(null);
+                                setPromoInput('');
+                                setPromoError('');
+                              }}
+                              className="text-[11px] font-semibold text-red-600 hover:underline cursor-pointer"
+                            >
+                              Remove ({appliedPromo})
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="flex gap-2">
+                          <input
+                            type="text"
+                            value={promoInput}
+                            onChange={(e) => {
+                              setPromoInput(e.target.value.toUpperCase());
+                              if (promoError) setPromoError('');
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                applyPromoCode(promoInput);
+                              }
+                            }}
+                            placeholder="ENTER CODE (E.G. HIKMAT10)"
+                            className="flex-1 min-w-0 px-3 py-2 text-xs border border-gray-300 rounded-lg uppercase tracking-wide placeholder:text-gray-400 focus:outline-none focus:border-[#074d1b]"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => applyPromoCode(promoInput)}
+                            className="px-4 py-2 rounded-lg bg-[#054223] hover:bg-[#074d1b] text-white font-bold text-xs transition-colors cursor-pointer shrink-0"
+                          >
+                            Apply
+                          </button>
+                        </div>
+
+                        {promoError && <p className="text-[11px] text-red-600 font-medium">{promoError}</p>}
+
+                        <div className="flex flex-wrap gap-2">
+                          {(['HIKMAT10', 'KARAR200', 'FREESHIP'] as const).map((code) => {
+                            const isSelected = appliedPromo === code;
+                            return (
+                              <button
+                                key={code}
+                                type="button"
+                                onClick={() => applyPromoCode(code)}
+                                className={`px-2.5 py-1 rounded-md border text-[11px] font-bold tracking-wide transition-colors cursor-pointer ${
+                                  isSelected
+                                    ? 'bg-[#e9f8e6] border-[#074d1b] text-[#054223]'
+                                    : 'bg-white border-gray-200 text-gray-600 hover:border-[#074d1b] hover:text-[#054223]'
+                                }`}
+                              >
+                                {code}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </>
+                  )}
+                </div>
+
+                {/* Drawer Footer Totals + CTAs */}
+                {items.length > 0 && (
+                  <div className="p-5 border-t border-gray-200 bg-white space-y-3 shrink-0">
+                    <div className="space-y-1.5 text-sm">
+                      <div className="flex justify-between text-gray-600 text-xs">
+                        <span>Subtotal</span>
+                        <span className="font-semibold text-gray-900 tabular-nums">
+                          Rs. {subtotal.toLocaleString()}
+                        </span>
+                      </div>
+                      {discount > 0 && (
+                        <div className="flex justify-between text-[#074d1b] text-xs">
+                          <span>Discount ({appliedPromo})</span>
+                          <span className="font-semibold tabular-nums">- Rs. {discount.toLocaleString()}</span>
+                        </div>
+                      )}
+                      <div className="flex justify-between text-gray-600 text-xs">
+                        <span>Delivery Charges</span>
+                        <span className="font-semibold text-gray-900 tabular-nums">
+                          {deliveryFee === 0 ? 'FREE' : `Rs. ${deliveryFee.toLocaleString()}`}
+                        </span>
+                      </div>
+                      <div className="flex justify-between text-sm font-extrabold text-gray-900 pt-2 border-t border-gray-100">
+                        <span>Total Payable</span>
+                        <span className="text-[#054223] tabular-nums">Rs. {total.toLocaleString()}</span>
+                      </div>
+                    </div>
+
+                    <motion.button
+                      whileHover={{ scale: 1.015 }}
+                      whileTap={{ scale: 0.98 }}
+                      type="button"
+                      onClick={() => setStep('checkout')}
+                      className="btn-sheen w-full py-3 rounded-lg bg-[#054223] hover:bg-[#074d1b] text-white font-bold text-sm transition-colors cursor-pointer"
+                    >
+                      Proceed to Checkout
+                    </motion.button>
+                    <motion.button
+                      whileHover={{ scale: 1.015 }}
+                      whileTap={{ scale: 0.98 }}
+                      type="button"
+                      onClick={() => {
+                        if (onOpenOnlineSend) {
+                          const lines = items.map(
+                            (i) =>
+                              `- ${i.name} x${i.quantity} (Rs. ${(i.price * i.quantity).toLocaleString()})`
+                          );
+                          const summaryText = `Assalam-o-Alaikum Karar Matab!\nOrder Summary:\n${lines.join('\n')}\nSubtotal: Rs. ${subtotal.toLocaleString()}${
+                            discount > 0 ? `\nPromo (${appliedPromo}): -Rs. ${discount.toLocaleString()}` : ''
+                          }\nDelivery Charges: ${
+                            deliveryFee === 0 ? 'FREE' : `Rs. ${deliveryFee.toLocaleString()}`
+                          }\nTotal Payable: Rs. ${total.toLocaleString()}`;
+                          onOpenOnlineSend({
+                            title: 'Order & Send on WhatsApp',
+                            defaultMessage: summaryText,
+                            items,
+                            total,
+                            clearCartOnPlace: true,
+                          });
+                        } else {
+                          handleCopyWhatsApp();
+                        }
+                      }}
+                      className="btn-sheen w-full py-2.5 rounded-lg bg-[#1ec856] hover:bg-[#19b34a] text-white font-bold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                    >
+                      {copiedWhatsApp ? (
+                        <>
+                          <Check className="w-4 h-4" />
+                          <span>Order Copied for WhatsApp!</span>
+                        </>
+                      ) : (
+                        <>
+                          <MessageCircle className="w-4 h-4" />
+                          <span>Order &amp; Send on WhatsApp</span>
+                        </>
+                      )}
+                    </motion.button>
+                  </div>
+                )}
+              </>
+            )}
+
+            {step === 'success' && completedOrder && (
+              <div className="flex-1 p-6 flex flex-col items-center justify-center text-center bg-white overflow-y-auto">
+                <div className="w-14 h-14 rounded-full bg-[#e6f3ea] text-[#115e30] flex items-center justify-center mb-4">
+                  <CheckCircle2 className="w-7 h-7" />
+                </div>
+                <h3 className="text-xl font-extrabold text-[#053519] tracking-tight">
+                  Order #{completedOrder.orderId} Confirmed
+                </h3>
+                <p className="text-xs text-gray-600 mt-2 max-w-[300px] leading-relaxed">
+                  JazakAllah Khair, <strong className="text-gray-900">{completedOrder.customerName}</strong>! Your
+                  pure Unani remedies are queued for dispatch to{' '}
+                  <strong className="text-gray-900">{completedOrder.city}</strong>.
+                </p>
+
+                <div className="w-full mt-6 p-4 rounded-xl bg-[#faf6ec] border border-[#ece2c8] text-xs space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-gray-600">Payment Method:</span>
+                    <span className="font-bold text-gray-900 text-right">{submittedPaymentLabel}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-gray-600">Contact Number:</span>
+                    <span className="font-bold text-gray-900">{completedOrder.phone}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-gray-600">Shipping:</span>
+                    <span className="font-bold text-gray-900">Express Courier</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-gray-600">Total Payable:</span>
+                    <span className="font-bold text-gray-900 tabular-nums">
+                      Rs. {completedOrder.total.toLocaleString()}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3 w-full mt-5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const id = completedOrder.orderId;
+                      resetAndClose();
+                      onTrackOrder(id);
+                    }}
+                    className="py-2.5 px-3 rounded-lg border border-[#074d1b] text-[#074d1b] hover:bg-[#f2faf4] font-bold text-xs transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    Track Order
+                  </button>
+                  <button
+                    type="button"
+                    onClick={resetAndClose}
+                    className="py-2.5 px-3 rounded-lg bg-[#074d1b] hover:bg-[#053b14] text-white font-bold text-xs transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    Continue Shopping
+                  </button>
+                </div>
               </div>
             )}
           </>
         )}
 
-        {step === 'checkout' && (
-          <form onSubmit={handleCheckoutSubmit} className="flex-1 flex flex-col justify-between p-5 overflow-y-auto">
-            <div className="space-y-4">
-              <div className="rounded-lg bg-[#eef8eb] border border-[#c7e8bd] p-3 text-xs text-[#074d1b] flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 shrink-0" />
-                <span>Pay with Cash on Delivery anywhere in Pakistan. Total payable: <strong>PKR {total.toLocaleString()}</strong></span>
-              </div>
-              {error && (
-                <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{error}</p>
-              )}
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">Full Name</label>
-                <div className="relative">
-                  <User className="w-4 h-4 text-gray-400 absolute left-3 top-2.5" />
-                  <input
-                    type="text"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="e.g. Muhammad Ahmed"
-                    className="w-full pl-9 pr-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:border-[#074d1b]"
-                  />
+        {/* TAB 2: SAVED ITEMS */}
+        {activeTab === 'saved' && (
+          <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-white">
+            {savedItems.length === 0 ? (
+              <div className="text-center py-16 px-4">
+                <div className="w-14 h-14 rounded-full bg-[#f8f1dc] text-[#054223] flex items-center justify-center mx-auto mb-4">
+                  <Bookmark className="w-7 h-7" />
                 </div>
+                <p className="font-bold text-gray-900 text-base mb-1">No saved remedies yet</p>
+                <p className="text-xs text-gray-500 mb-5 leading-relaxed">
+                  Bookmark any product from your bag or product view to keep it ready for your next order.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('bag')}
+                  className="px-5 py-2.5 rounded-lg bg-[#054223] text-white text-xs font-bold hover:bg-[#074d1b] cursor-pointer"
+                >
+                  Back to Bag
+                </button>
               </div>
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">Mobile / WhatsApp Number</label>
-                <div className="relative">
-                  <Phone className="w-4 h-4 text-gray-400 absolute left-3 top-2.5" />
-                  <input
-                    type="tel"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    placeholder="03XX-XXXXXXX"
-                    className="w-full pl-9 pr-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:border-[#074d1b]"
-                  />
+            ) : (
+              savedItems.map((product) => (
+                <div
+                  key={product.id}
+                  className="flex gap-3.5 p-3.5 rounded-xl border border-gray-200 bg-white"
+                >
+                  <div className="w-16 h-16 rounded-lg bg-[#fafafa] border border-gray-100 p-1.5 flex items-center justify-center shrink-0">
+                    <img
+                      src={product.image}
+                      alt={product.name}
+                      className="max-w-full max-h-full object-contain"
+                    />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <h3 className="font-bold text-sm text-gray-900 truncate">{product.name}</h3>
+                    {product.subtitle && (
+                      <p className="text-xs text-[#197254] font-medium mt-0.5 truncate">{product.subtitle}</p>
+                    )}
+                    <p className="font-extrabold text-sm text-[#054223] mt-1 tabular-nums">
+                      Rs. {product.price.toLocaleString()}
+                    </p>
+                    <div className="flex items-center gap-2 mt-2.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onMoveSavedToCart(product);
+                          setActiveTab('bag');
+                          setStep('cart');
+                        }}
+                        className="px-3 py-1.5 rounded-md bg-[#054223] hover:bg-[#074d1b] text-white text-xs font-bold cursor-pointer"
+                      >
+                        Move to Bag
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onToggleSaveProduct(product)}
+                        className="px-2.5 py-1.5 rounded-md border border-gray-200 text-gray-600 hover:text-red-600 text-xs font-semibold cursor-pointer"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  </div>
                 </div>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">City</label>
-                <input
-                  type="text"
-                  value={city}
-                  onChange={(e) => setCity(e.target.value)}
-                  placeholder="Lahore, Karachi, Islamabad, Rawalpindi..."
-                  className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:border-[#074d1b]"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">Complete Street Address</label>
-                <div className="relative">
-                  <MapPin className="w-4 h-4 text-gray-400 absolute left-3 top-2.5" />
-                  <textarea
-                    rows={3}
-                    value={address}
-                    onChange={(e) => setAddress(e.target.value)}
-                    placeholder="House #, Street, Sector / Mohalla, Landmark"
-                    className="w-full pl-9 pr-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:border-[#074d1b]"
-                  />
-                </div>
-              </div>
-            </div>
-
-            <div className="pt-4 space-y-2 border-t border-gray-200 mt-4">
-              <button
-                type="submit"
-                className="w-full py-2.5 rounded-lg bg-[#074d1b] hover:bg-[#053b14] text-white font-bold text-sm transition-colors cursor-pointer"
-              >
-                Confirm Order (PKR {total.toLocaleString()})
-              </button>
-              <button
-                type="button"
-                onClick={() => setStep('cart')}
-                className="w-full py-2 rounded-lg border border-gray-300 text-gray-700 font-semibold text-xs hover:bg-gray-50 cursor-pointer"
-              >
-                Back to Basket
-              </button>
-            </div>
-          </form>
-        )}
-
-        {step === 'success' && completedOrder && (
-          <div className="flex-1 p-6 flex flex-col items-center justify-center text-center">
-            <div className="w-16 h-16 rounded-full bg-[#e3f7df] text-[#074d1b] flex items-center justify-center mb-4">
-              <CheckCircle2 className="w-10 h-10" />
-            </div>
-            <h3 className="text-xl font-bold text-gray-900">JazakAllah! Order Confirmed</h3>
-            <p className="text-sm text-gray-600 mt-1">
-              Tracking ID: <strong className="text-[#074d1b] tabular-nums">{completedOrder.orderId}</strong>
-            </p>
-            <div className="w-full mt-5 p-4 rounded-xl bg-[#fef4d0]/60 border border-amber-200 text-left text-xs space-y-1.5 text-gray-700">
-              <p><strong>Customer:</strong> {completedOrder.customerName} ({completedOrder.phone})</p>
-              <p><strong>Delivery:</strong> {completedOrder.address}, {completedOrder.city}</p>
-              <p><strong>Payment:</strong> Cash on Delivery — <span className="font-bold text-[#054223]">PKR {completedOrder.total.toLocaleString()}</span></p>
-              <p className="text-[#074d1b] pt-1">You can track this order anytime via &ldquo;Track Order&rdquo; in the top menu.</p>
-            </div>
-            <button
-              onClick={resetAndClose}
-              className="mt-6 w-full py-2.5 rounded-lg bg-[#074d1b] text-white font-bold text-sm hover:bg-[#053b14] cursor-pointer"
-            >
-              Continue Shopping
-            </button>
+              ))
+            )}
           </div>
         )}
-      </div>
-    </div>
+
+        {/* TAB 3: ORDERS */}
+        {activeTab === 'orders' && (
+          <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-white">
+            {orders.length === 0 ? (
+              <div className="text-center py-16 px-4">
+                <div className="w-14 h-14 rounded-full bg-[#e8f5e3] text-[#074d1b] flex items-center justify-center mx-auto mb-4">
+                  <Package className="w-7 h-7" />
+                </div>
+                <p className="font-bold text-gray-900 text-base mb-1">No orders placed yet</p>
+                <p className="text-xs text-gray-500 mb-5 leading-relaxed">
+                  Complete checkout in your Bag to receive a live tracking ID and Cash on Delivery dispatch updates.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('bag')}
+                  className="px-5 py-2.5 rounded-lg bg-[#054223] text-white text-xs font-bold hover:bg-[#074d1b] cursor-pointer"
+                >
+                  View Bag
+                </button>
+              </div>
+            ) : (
+              orders.map((order) => (
+                <div
+                  key={order.orderId}
+                  className="p-4 rounded-xl border border-gray-200 bg-white space-y-2.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-extrabold text-sm text-[#054223] tabular-nums">
+                      #{order.orderId}
+                    </span>
+                    <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-md bg-[#e6f3ea] text-[#074d1b]">
+                      {order.status}
+                    </span>
+                  </div>
+                  <div className="text-xs text-gray-600 space-y-0.5">
+                    <p>
+                      <strong className="text-gray-800">{order.customerName}</strong> · {order.city}
+                    </p>
+                    <p>
+                      {order.items.reduce((s, i) => s + i.quantity, 0)} item(s) ·{' '}
+                      <strong className="text-[#054223] tabular-nums">
+                        Rs. {order.total.toLocaleString()}
+                      </strong>{' '}
+                      (COD)
+                    </p>
+                  </div>
+                  <div className="pt-1 flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        resetAndClose();
+                        onTrackOrder(order.orderId);
+                      }}
+                      className="px-3 py-1.5 rounded-lg border border-[#074d1b] text-[#074d1b] hover:bg-[#f2faf4] text-xs font-bold cursor-pointer"
+                    >
+                      Track Order
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+      </motion.div>
+    </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
 
@@ -376,20 +1946,40 @@ export function ProductQuickViewModal({
   product,
   onClose,
   onAddToCart,
+  isSaved = false,
+  onToggleSave,
+  onViewFullPage,
 }: {
   product: Product | null;
   onClose: () => void;
   onAddToCart: (product: Product, qty: number) => void;
+  isSaved?: boolean;
+  onToggleSave?: (product: Product) => void;
+  onViewFullPage?: (product: Product) => void;
 }) {
   const [qty, setQty] = useState(1);
-  if (!product) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-[1px]" onClick={onClose}>
-      <div
-        className="bg-white rounded-2xl max-w-xl w-full overflow-hidden shadow-2xl border border-gray-200"
-        onClick={(e) => e.stopPropagation()}
-      >
+    <AnimatePresence>
+      {product && (
+        <motion.div
+          key={`qv-backdrop-${product.id}`}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.2 }}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-[1px]"
+          onClick={onClose}
+        >
+          <motion.div
+            key={`qv-dialog-${product.id}`}
+            initial={{ opacity: 0, scale: 0.94, y: 14 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.95, y: 10 }}
+            transition={{ duration: 0.26, ease: EASE_PREMIUM }}
+            className="bg-white rounded-2xl max-w-xl w-full overflow-hidden shadow-2xl border border-gray-200"
+            onClick={(e) => e.stopPropagation()}
+          >
         <div className="flex items-center justify-between px-5 py-3.5 bg-[#054223] text-white">
           <span className="text-xs font-semibold uppercase tracking-wider text-yellow-300">{product.category}</span>
           <button onClick={onClose} aria-label="Close modal" className="p-1 rounded-full hover:bg-white/10 cursor-pointer">
@@ -420,7 +2010,7 @@ export function ProductQuickViewModal({
                 </span>
               )}
               <span className="text-xl font-extrabold text-[#054223] tabular-nums">
-                PKR {product.price.toLocaleString()}
+                Rs. {product.price.toLocaleString()}
               </span>
             </div>
 
@@ -435,7 +2025,7 @@ export function ProductQuickViewModal({
               ))}
             </ul>
 
-            <div className="flex items-center gap-3 pt-2">
+            <div className="flex items-center gap-2.5 pt-2">
               <div className="flex items-center border border-gray-300 rounded-lg">
                 <button
                   onClick={() => setQty((q) => Math.max(1, q - 1))}
@@ -451,20 +2041,51 @@ export function ProductQuickViewModal({
                   <Plus className="w-3.5 h-3.5" />
                 </button>
               </div>
-              <button
+              <motion.button
+                whileHover={{ scale: 1.02 }}
+                whileTap={{ scale: 0.96 }}
                 onClick={() => {
                   onAddToCart(product, qty);
                   onClose();
                 }}
-                className="flex-1 py-2 px-4 rounded-lg bg-[#074d1b] hover:bg-[#053b14] text-white font-bold text-sm transition-colors cursor-pointer"
+                className="btn-sheen flex-1 py-2 px-4 rounded-lg bg-[#074d1b] hover:bg-[#053b14] text-white font-bold text-sm transition-colors cursor-pointer"
               >
                 Add to Cart
-              </button>
+              </motion.button>
+              {onToggleSave && (
+                <button
+                  type="button"
+                  onClick={() => onToggleSave(product)}
+                  aria-label={isSaved ? 'Remove from saved' : 'Save for later'}
+                  title={isSaved ? 'Saved' : 'Save for later'}
+                  className={`p-2 rounded-lg border transition-colors cursor-pointer ${
+                    isSaved
+                      ? 'border-[#dcb555] bg-[#faf6ec] text-[#054223]'
+                      : 'border-gray-300 text-gray-600 hover:bg-gray-50'
+                  }`}
+                >
+                  <Bookmark className={`w-4 h-4 ${isSaved ? 'fill-current text-[#dcb555]' : ''}`} />
+                </button>
+              )}
             </div>
+            {onViewFullPage && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onViewFullPage(product);
+                }}
+                className="w-full pt-1 text-center text-xs font-bold text-[#074d1b] hover:underline cursor-pointer"
+              >
+                Open Full Product Page →
+              </button>
+            )}
           </div>
         </div>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
 
@@ -486,8 +2107,6 @@ export function CustomizeBasketModal({
     if (basket) setSelected(basket.defaultItems);
   }, [basket]);
 
-  if (!basket) return null;
-
   const toggleItem = (name: string) => {
     if (selected.includes(name)) {
       setSelected(selected.filter((x) => x !== name));
@@ -502,14 +2121,29 @@ export function CustomizeBasketModal({
     const found = BASKET_PICK_OPTIONS.find((o) => o.name === name);
     return acc + (found ? found.price : 1499);
   }, 0);
-  const discountedTotal = selected.length === 3 ? Math.round(sumOriginal * 0.7) : basket.price;
+  const discountedTotal = selected.length === 3 ? Math.round(sumOriginal * 0.7) : (basket?.price ?? 0);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-[1px]" onClick={onClose}>
-      <div
-        className="bg-white rounded-2xl max-w-2xl w-full overflow-hidden shadow-2xl border border-gray-200 max-h-[90vh] flex flex-col"
-        onClick={(e) => e.stopPropagation()}
-      >
+    <AnimatePresence>
+      {basket && (
+        <motion.div
+          key="basket-modal-backdrop"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.2 }}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-[1px]"
+          onClick={onClose}
+        >
+          <motion.div
+            key="basket-modal-dialog"
+            initial={{ opacity: 0, scale: 0.94, y: 14 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.95, y: 10 }}
+            transition={{ duration: 0.26, ease: EASE_PREMIUM }}
+            className="bg-white rounded-2xl max-w-2xl w-full overflow-hidden shadow-2xl border border-gray-200 max-h-[90vh] flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
         <div className="bg-[#054223] text-white px-5 py-4 flex items-center justify-between">
           <div>
             <h3 className="font-bold text-base">{basket.name}</h3>
@@ -561,19 +2195,23 @@ export function CustomizeBasketModal({
               <span className="ml-2 text-xs text-red-600 font-bold">30% OFF</span>
             </p>
           </div>
-          <button
+          <motion.button
+            whileHover={{ scale: 1.02 }}
+            whileTap={{ scale: 0.96 }}
             disabled={selected.length !== 3}
             onClick={() => {
               onAddCustomBasket(basket, selected, discountedTotal);
               onClose();
             }}
-            className="px-5 py-2.5 rounded-lg bg-[#074d1b] hover:bg-[#053b14] disabled:opacity-40 text-white font-bold text-sm transition-colors cursor-pointer"
+            className="btn-sheen px-5 py-2.5 rounded-lg bg-[#074d1b] hover:bg-[#053b14] disabled:opacity-40 text-white font-bold text-sm transition-colors cursor-pointer"
           >
             Add Custom Basket to Cart
-          </button>
+          </motion.button>
         </div>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
 
@@ -593,8 +2231,6 @@ export function BookRemedyModal({
   const [notes, setNotes] = useState('');
   const [submitted, setSubmitted] = useState(false);
 
-  if (!isOpen) return null;
-
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !phone.trim()) return;
@@ -602,8 +2238,26 @@ export function BookRemedyModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55" onClick={onClose}>
-      <div className="bg-white rounded-2xl max-w-md w-full overflow-hidden shadow-2xl" onClick={(e) => e.stopPropagation()}>
+    <AnimatePresence>
+      {isOpen && (
+        <motion.div
+          key="remedy-backdrop"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.2 }}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-[1px]"
+          onClick={onClose}
+        >
+          <motion.div
+            key="remedy-dialog"
+            initial={{ opacity: 0, scale: 0.94, y: 14 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.95, y: 10 }}
+            transition={{ duration: 0.26, ease: EASE_PREMIUM }}
+            className="bg-white rounded-2xl max-w-md w-full overflow-hidden shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
         <div className="bg-[#054223] text-white px-5 py-4 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Sparkles className="w-5 h-5 text-yellow-400" />
@@ -682,16 +2336,20 @@ export function BookRemedyModal({
                 className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:border-[#074d1b]"
               />
             </div>
-            <button
+            <motion.button
+              whileHover={{ scale: 1.015 }}
+              whileTap={{ scale: 0.97 }}
               type="submit"
-              className="w-full py-2.5 rounded-lg bg-[#074d1b] hover:bg-[#053b14] text-white font-bold text-sm transition-colors cursor-pointer"
+              className="btn-sheen w-full py-2.5 rounded-lg bg-[#074d1b] hover:bg-[#053b14] text-white font-bold text-sm transition-colors cursor-pointer"
             >
               Book Remedy Consultation
-            </button>
+            </motion.button>
           </form>
         )}
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
 
@@ -730,18 +2388,31 @@ export function UtilityModal({
   const [authEmail, setAuthEmail] = useState('');
   const [isRegister, setIsRegister] = useState(false);
 
-  if (!type) return null;
-
   const matchedOrder =
     orders.find((o) => o.orderId.toLowerCase() === orderQuery.trim().toLowerCase()) ||
     (orderQuery.trim() === '' && orders.length > 0 ? orders[0] : null);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55" onClick={onClose}>
-      <div
-        className="bg-white rounded-2xl max-w-lg w-full overflow-hidden shadow-2xl border border-gray-200"
-        onClick={(e) => e.stopPropagation()}
-      >
+    <AnimatePresence>
+      {type && (
+        <motion.div
+          key="utility-backdrop"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.2 }}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-[1px]"
+          onClick={onClose}
+        >
+          <motion.div
+            key={`utility-dialog-${type}`}
+            initial={{ opacity: 0, scale: 0.94, y: 14 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.95, y: 10 }}
+            transition={{ duration: 0.26, ease: EASE_PREMIUM }}
+            className="bg-white rounded-2xl max-w-lg w-full overflow-hidden shadow-2xl border border-gray-200"
+            onClick={(e) => e.stopPropagation()}
+          >
         <div className="bg-[#054223] text-white px-5 py-3.5 flex items-center justify-between">
           <h3 className="font-bold text-base">
             {type === 'track' && 'Track Your Order'}
@@ -766,7 +2437,7 @@ export function UtilityModal({
                 <input
                   value={orderQuery}
                   onChange={(e) => setOrderQuery(e.target.value)}
-                  placeholder="Enter Order ID (e.g. KM-2026-1042)"
+                  placeholder="Enter Order ID (e.g. KM-2663)"
                   className="flex-1 px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:border-[#074d1b]"
                 />
               </div>
@@ -938,7 +2609,9 @@ export function UtilityModal({
             </p>
           )}
         </div>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
