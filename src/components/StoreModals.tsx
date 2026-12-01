@@ -35,6 +35,7 @@ import {
 } from '../data/products';
 import type { SavedCustomerAddress } from './CustomerDashboardPage';
 import { EASE_PREMIUM } from './MotionPrimitives';
+import { validateCoupon } from '../lib/supabaseService';
 
 export interface CartItem {
   id: string;
@@ -522,7 +523,7 @@ export function CartDrawer({
     email?: string;
     city: string;
     address: string;
-    appliedPromo?: 'HIKMAT10' | 'KARAR200' | 'FREESHIP' | null;
+    appliedPromo?: string | null;
     discount?: number;
     deliveryFee?: number;
     total?: number;
@@ -533,7 +534,7 @@ export function CartDrawer({
   const [step, setStep] = useState<'cart' | 'checkout' | 'success'>('cart');
   const [checkoutStep, setCheckoutStep] = useState<1 | 2 | 3>(1);
   const [promoInput, setPromoInput] = useState('');
-  const [appliedPromo, setAppliedPromo] = useState<'HIKMAT10' | 'KARAR200' | 'FREESHIP' | null>(null);
+  const [appliedPromo, setAppliedPromo] = useState<string | null>(null);
   const [promoError, setPromoError] = useState('');
   const [copiedWhatsApp, setCopiedWhatsApp] = useState(false);
 
@@ -592,11 +593,15 @@ export function CartDrawer({
   const bagCount = items.reduce((sum, item) => sum + item.quantity, 0);
   const subtotal = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
 
-  let discount = 0;
-  if (appliedPromo === 'HIKMAT10') {
-    discount = Math.round(subtotal * 0.1);
-  } else if (appliedPromo === 'KARAR200') {
-    discount = Math.min(subtotal, 200);
+  const [customDiscountAmount, setCustomDiscountAmount] = useState<number | null>(null);
+
+  let discount = customDiscountAmount != null ? customDiscountAmount : 0;
+  if (customDiscountAmount == null) {
+    if (appliedPromo === 'HIKMAT10') {
+      discount = Math.round(subtotal * 0.1);
+    } else if (appliedPromo === 'KARAR200') {
+      discount = Math.min(subtotal, 200);
+    }
   }
 
   const discountedSubtotal = Math.max(0, subtotal - discount);
@@ -613,19 +618,21 @@ export function CartDrawer({
   const remainingForFree = Math.max(0, freeDeliveryThreshold - subtotal);
   const progressPercent = Math.min(100, Math.round((subtotal / freeDeliveryThreshold) * 100));
 
-  const applyPromoCode = (rawCode: string) => {
+  const applyPromoCode = async (rawCode: string) => {
     const code = rawCode.trim().toUpperCase();
     if (!code) {
       setPromoError('Please enter a promo code.');
       return;
     }
-    if (code === 'HIKMAT10' || code === 'KARAR200' || code === 'FREESHIP') {
+    const result = await validateCoupon(code, subtotal);
+    if (result.valid) {
       setAppliedPromo(code);
+      setCustomDiscountAmount(result.discountAmount);
       setPromoInput(code);
       setPromoError('');
-      onNotify(`Promo code ${code} applied!`);
+      onNotify(result.message);
     } else {
-      setPromoError('Invalid code. Try HIKMAT10, KARAR200, or FREESHIP.');
+      setPromoError(result.message || 'Invalid code. Try HIKMAT10, KARAR200, or FREESHIP.');
     }
   };
 

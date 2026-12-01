@@ -119,6 +119,8 @@ export interface StoreConfig {
   standardShippingFee: number;
   expressShippingFee: number;
   flashSaleEndsAt: string;
+  whatsappNumber?: string;
+  supportEmail?: string;
   sections: HomepageSectionsConfig;
 }
 

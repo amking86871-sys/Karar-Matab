@@ -31,7 +31,7 @@ export interface OnlinePaymentDraft {
   email?: string;
   city: string;
   address: string;
-  appliedPromo?: 'HIKMAT10' | 'KARAR200' | 'FREESHIP' | null;
+  appliedPromo?: string | null;
   discount?: number;
   deliveryFee?: number;
   total?: number;

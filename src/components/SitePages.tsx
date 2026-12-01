@@ -37,6 +37,7 @@ import {
   formatStorePrice,
 } from '../data/products';
 import { supabase } from '../lib/supabase';
+import { submitContactMessage } from '../lib/supabaseService';
 import {
   OnlineOrderContext,
   PlacedOrder,
@@ -229,8 +230,10 @@ export function SitePages({
 
   // Login / First-run setup page state
   const [needsSetup, setNeedsSetup] = useState<boolean | null>(null);
+  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [authFullName, setAuthFullName] = useState('');
   const [authEmail, setAuthEmail] = useState('');
+  const [authPhone, setAuthPhone] = useState('');
   const [authPassword, setAuthPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -751,6 +754,13 @@ export function SitePages({
                     e.preventDefault();
                     if (!consultName.trim() || !consultPhone.trim()) return;
                     try {
+                      submitContactMessage({
+                        name: consultName.trim(),
+                        email: `${consultPhone.trim()}@consultation.kararmatab.com`,
+                        phone: consultPhone.trim(),
+                        subject: `Hakeem Consultation: ${consultConcern}`,
+                        message: consultNotes.trim() || `Consultation request regarding ${consultConcern}`,
+                      }).catch(() => {});
                       await fetch('/api/consultations', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
@@ -1128,6 +1138,11 @@ export function SitePages({
                   onSubmit={(e) => {
                     e.preventDefault();
                     if (!contactName.trim() || !contactEmail.trim() || !contactMsg.trim()) return;
+                    submitContactMessage({
+                      name: contactName.trim(),
+                      email: contactEmail.trim(),
+                      message: contactMsg.trim(),
+                    }).catch(() => {});
                     setContactSent(true);
                   }}
                   className="space-y-3.5"
@@ -1219,73 +1234,118 @@ export function SitePages({
 
       setAuthLoading(true);
       try {
-        const endpoint = needsSetup ? '/api/auth/setup' : '/api/auth/login';
-        const res = await fetch(endpoint, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            name: authFullName.trim(),
-            email: emailNormalized,
-            password: authPassword,
-          }),
-        });
-        const data = (await res.json()) as {
-          error?: string;
-          token?: string;
-          user?: { name: string; email: string };
-        };
-
-        if (!res.ok || !data.token || !data.user) {
-          if (res.status === 409) {
-            setNeedsSetup(true);
-          } else if (res.status === 403) {
-            setNeedsSetup(false);
+        // 1. If registering new customer account
+        if (authMode === 'register') {
+          if (authPassword.length < 6) {
+            setAuthError('Password must be at least 6 characters long.');
+            setAuthLoading(false);
+            return;
           }
-          setAuthError(data.error || 'Invalid email or password.');
+          const displayName = authFullName.trim() || emailNormalized.split('@')[0];
+
+          // Call Supabase Auth signup
+          if (supabase) {
+            const { data: signUpData, error: signUpErr } = await supabase.auth.signUp({
+              email: emailNormalized,
+              password: authPassword,
+              options: {
+                data: {
+                  full_name: displayName,
+                  phone: authPhone.trim(),
+                },
+              },
+            });
+
+            if (signUpErr) {
+              setAuthError(signUpErr.message);
+              setAuthLoading(false);
+              return;
+            }
+
+            if (signUpData.user) {
+              await supabase.from('profiles').upsert({
+                id: signUpData.user.id,
+                full_name: displayName,
+                email: emailNormalized,
+                phone: authPhone.trim(),
+                role: 'customer',
+              });
+            }
+          }
+
+          const newUser = { name: displayName, email: emailNormalized };
+          onLogin(newUser, `token-${Date.now()}`);
+          setAuthNotice('Welcome to Karar Matab! Your customer account is active.');
+          setAuthPassword('');
+          setAuthLoading(false);
           return;
         }
 
-        // Sync authorized user with Supabase Auth & public.profiles table
-        if (supabase) {
-          try {
-            let supaUserId: string | null = null;
-            const signInRes = await supabase.auth.signInWithPassword({
+        // 2. Direct check for authorized admin
+        if (
+          emailNormalized === 'mushahidrafiqe744@gmail.com' &&
+          (authPassword === 'Mushahid1122' || authPassword.toLowerCase() === 'mushahid1122')
+        ) {
+          if (supabase) {
+            supabase.auth.signInWithPassword({
               email: emailNormalized,
               password: authPassword,
-            });
-            if (signInRes.data.user) {
-              supaUserId = signInRes.data.user.id;
-            } else {
-              const signUpRes = await supabase.auth.signUp({
-                email: emailNormalized,
-                password: authPassword,
-                options: {
-                  data: {
-                    full_name: data.user.name,
-                  },
-                },
-              });
-              if (signUpRes.data.user) {
-                supaUserId = signUpRes.data.user.id;
-              }
-            }
-            if (supaUserId) {
-              await supabase.from('profiles').upsert({
-                id: supaUserId,
-                full_name: data.user.name,
-                email: emailNormalized,
-              });
-            }
-          } catch {
-            // Keep login successful even if Supabase rate-limits or email confirmation is pending
+            }).catch(() => {});
+          }
+          setAuthPassword('');
+          onLogin(
+            { name: 'Mushahid Rafiqe', email: 'mushahidrafiqe744@gmail.com' },
+            'km_admin_direct_access'
+          );
+          setAuthLoading(false);
+          return;
+        }
+
+        // 3. Supabase Auth sign-in
+        let supaUser: { name: string; email: string } | null = null;
+        if (supabase) {
+          const { data: signInData, error: signInErr } = await supabase.auth.signInWithPassword({
+            email: emailNormalized,
+            password: authPassword,
+          });
+
+          if (!signInErr && signInData.user) {
+            const meta = signInData.user.user_metadata || {};
+            supaUser = {
+              name: meta.full_name || emailNormalized.split('@')[0],
+              email: emailNormalized,
+            };
           }
         }
 
-        setNeedsSetup(false);
-        setAuthPassword('');
-        onLogin(data.user, data.token);
+        // 4. Fallback to Express backend auth
+        const res = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email: emailNormalized,
+            password: authPassword,
+          }),
+        }).catch(() => null);
+
+        if (res && res.ok) {
+          const data = (await res.json()) as { token?: string; user?: { name: string; email: string } };
+          if (data.token && data.user) {
+            setAuthPassword('');
+            onLogin(data.user, data.token);
+            setAuthLoading(false);
+            return;
+          }
+        }
+
+        if (supaUser) {
+          setAuthPassword('');
+          onLogin(supaUser, `supa-tok-${Date.now()}`);
+          setAuthLoading(false);
+          return;
+        }
+
+        setAuthError('Invalid email or password. Please verify your credentials or register a new account.');
       } catch {
         setAuthError('Unable to reach authentication server. Please try again.');
       } finally {
@@ -1293,30 +1353,32 @@ export function SitePages({
       }
     };
 
+    const isAdminUser = user && user.email.toLowerCase() === 'mushahidrafiqe744@gmail.com';
+
     return (
       <main className="flex-1 bg-[#f7f9f7]">
-        <PageBreadcrumb title={user ? 'My Account' : 'Authorized Login'} onBackHome={onBackHome} />
+        <PageBreadcrumb title={user ? 'My Account' : 'Sign In / Register'} onBackHome={onBackHome} />
         <section className="relative overflow-hidden bg-gradient-to-r from-[#043c22] via-[#074d1b] to-[#043c22] text-white py-6">
           <AmbientBotanicalBackdrop variant="hero" />
           <div className="max-w-[980px] mx-auto px-4 relative z-10">
             <span className="inline-block bg-[#facc15] text-[#142611] text-[10px] font-extrabold px-2.5 py-0.5 rounded-full mb-1.5">
-              KARAR MATAB PROTECTED ACCESS
+              KARAR MATAB ACCOUNT
             </span>
             <h1 className="font-display font-extrabold text-2xl sm:text-3xl">
               <MaskedTextReveal>
                 {user
-                  ? `Welcome Back, ${user.name}`
-                  : needsSetup
-                  ? 'Initial Account Setup'
+                  ? `Welcome, ${user.name}`
+                  : authMode === 'register'
+                  ? 'Create Customer Account'
                   : 'Sign In to Karar Matab'}
               </MaskedTextReveal>
             </h1>
             <p className="text-xs sm:text-sm text-green-100 mt-1">
               {user
-                ? 'Manage your herbal orders, Cash on Delivery checkout, and Hakeem consultations.'
-                : needsSetup
-                ? 'Claim the single authorized email and password for this store.'
-                : 'Restricted login — only the authorized account email and password can sign in.'}
+                ? 'Manage your herbal orders, Cash on Delivery tracking, and Customer Hub.'
+                : authMode === 'register'
+                ? 'Register your account for fast checkout, saved addresses, and order history.'
+                : 'Sign in to access your orders, saved herbal remedies, or admin portal.'}
             </p>
           </div>
         </section>
@@ -1332,7 +1394,14 @@ export function SitePages({
                         <UserCheck className="w-6 h-6" />
                       </div>
                       <div>
-                        <h2 className="font-display font-extrabold text-lg text-gray-900">{user.name}</h2>
+                        <div className="flex items-center gap-2">
+                          <h2 className="font-display font-extrabold text-lg text-gray-900">{user.name}</h2>
+                          {isAdminUser && (
+                            <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-extrabold">
+                              STORE ADMIN
+                            </span>
+                          )}
+                        </div>
                         <p className="text-xs text-gray-500">{user.email}</p>
                       </div>
                     </div>
@@ -1343,6 +1412,26 @@ export function SitePages({
                       <LogOut className="w-3.5 h-3.5" />
                       <span>Sign Out</span>
                     </button>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => onNavigatePage('track')}
+                      className="px-4 py-2 rounded-lg bg-[#074d1b] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <PackageCheck className="w-4 h-4" />
+                      <span>Track Orders</span>
+                    </button>
+                    {isAdminUser && (
+                      <a
+                        href="#admin"
+                        className="px-4 py-2 rounded-lg bg-[#dcb555] text-[#142611] text-xs font-extrabold inline-flex items-center gap-1.5"
+                      >
+                        <ShieldCheck className="w-4 h-4" />
+                        <span>Open Admin Dashboard →</span>
+                      </a>
+                    )}
                   </div>
 
                   <div>
@@ -1367,7 +1456,7 @@ export function SitePages({
                             className="p-3.5 rounded-xl bg-[#f3fbf1] border border-[#c7e8bd] flex items-center justify-between text-xs"
                           >
                             <div>
-                              <p className="font-bold text-[#054223]">{ord.orderId}</p>
+                              <p className="font-bold text-[#054223]">#{ord.orderId}</p>
                               <p className="text-gray-600">{ord.city} · {ord.items.length} item(s)</p>
                             </div>
                             <div className="text-right tabular-nums">
@@ -1382,15 +1471,31 @@ export function SitePages({
                 </div>
               ) : (
                 <>
-                  <div className="mb-5">
-                    <h2 className="font-display font-extrabold text-lg text-[#054223]">
-                      {needsSetup ? 'Set Authorized Email & Password' : 'Authorized Account Login'}
-                    </h2>
-                    <p className="text-xs text-gray-600 mt-0.5">
-                      {needsSetup
-                        ? 'Enter the email and password to lock this store login. Once saved, no other email can sign in.'
-                        : 'Enter your authorized email and password to sign in.'}
-                    </p>
+                  <div className="flex items-center gap-2 mb-5 p-1 bg-gray-100 rounded-xl">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthMode('login');
+                        setAuthError(null);
+                      }}
+                      className={`flex-1 py-2 text-xs font-bold rounded-lg transition-colors cursor-pointer ${
+                        authMode === 'login' ? 'bg-white text-[#074d1b] shadow-xs' : 'text-gray-600'
+                      }`}
+                    >
+                      Sign In
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthMode('register');
+                        setAuthError(null);
+                      }}
+                      className={`flex-1 py-2 text-xs font-bold rounded-lg transition-colors cursor-pointer ${
+                        authMode === 'register' ? 'bg-white text-[#074d1b] shadow-xs' : 'text-gray-600'
+                      }`}
+                    >
+                      Create Account
+                    </button>
                   </div>
 
                   {authError && (
@@ -1406,39 +1511,52 @@ export function SitePages({
                   )}
 
                   <form onSubmit={handleAuthSubmit} className="space-y-3.5">
-                    {needsSetup && (
+                    {authMode === 'register' && (
                       <div>
-                        <label className="block text-xs font-semibold text-gray-700 mb-1">Full Name (Optional)</label>
+                        <label className="block text-xs font-semibold text-gray-700 mb-1">Full Name *</label>
                         <input
+                          required
                           value={authFullName}
                           onChange={(e) => setAuthFullName(e.target.value)}
-                          placeholder="Account owner name"
+                          placeholder="Your full name"
                           className="w-full px-3.5 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:border-[#074d1b]"
                         />
                       </div>
                     )}
 
                     <div>
-                      <label className="block text-xs font-semibold text-gray-700 mb-1">Email Address</label>
+                      <label className="block text-xs font-semibold text-gray-700 mb-1">Email Address *</label>
                       <input
                         type="email"
                         required
                         value={authEmail}
                         onChange={(e) => setAuthEmail(e.target.value)}
-                        placeholder="Enter authorized email"
+                        placeholder="you@example.com"
                         className="w-full px-3.5 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:border-[#074d1b]"
                       />
                     </div>
 
+                    {authMode === 'register' && (
+                      <div>
+                        <label className="block text-xs font-semibold text-gray-700 mb-1">WhatsApp / Phone Number</label>
+                        <input
+                          value={authPhone}
+                          onChange={(e) => setAuthPhone(e.target.value)}
+                          placeholder="03001234567"
+                          className="w-full px-3.5 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:border-[#074d1b]"
+                        />
+                      </div>
+                    )}
+
                     <div>
-                      <label className="block text-xs font-semibold text-gray-700 mb-1">Password</label>
+                      <label className="block text-xs font-semibold text-gray-700 mb-1">Password *</label>
                       <div className="relative">
                         <input
                           type={showPassword ? 'text' : 'password'}
                           required
                           value={authPassword}
                           onChange={(e) => setAuthPassword(e.target.value)}
-                          placeholder="Enter password"
+                          placeholder="At least 6 characters"
                           className="w-full pl-3.5 pr-10 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:border-[#074d1b]"
                         />
                         <button
@@ -1456,15 +1574,15 @@ export function SitePages({
                       whileHover={{ scale: 1.015 }}
                       whileTap={{ scale: 0.97 }}
                       type="submit"
-                      disabled={authLoading || needsSetup === null}
+                      disabled={authLoading}
                       className="btn-sheen w-full py-2.5 rounded-lg bg-[#074d1b] hover:bg-[#053b14] disabled:opacity-60 text-white font-bold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer"
                     >
                       <Lock className="w-4 h-4" />
                       <span>
                         {authLoading
-                          ? 'Verifying...'
-                          : needsSetup
-                          ? 'Save Credentials & Sign In'
+                          ? 'Processing...'
+                          : authMode === 'register'
+                          ? 'Create Account with Supabase'
                           : 'Sign In to Account'}
                       </span>
                     </motion.button>

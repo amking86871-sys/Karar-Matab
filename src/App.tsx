@@ -82,6 +82,18 @@ import {
   StaggerItem,
 } from './components/MotionPrimitives';
 import { supabase } from './lib/supabase';
+import {
+  fetchSupabaseProducts,
+  fetchSupabaseSettings,
+  fetchReviews,
+  createSupabaseOrder,
+  fetchUserOrders,
+  fetchUserCart,
+  syncUserCart,
+  toggleWishlistItem,
+  subscribeToOrders,
+  subscribeToProducts,
+} from './lib/supabaseService';
 
 const VALID_SITE_PAGES: SitePageId[] = [
   'remedies',
@@ -247,6 +259,13 @@ export default function App() {
 
   const refreshCatalog = useCallback(async () => {
     try {
+      // 1. Try Supabase products table first
+      const supaProducts = await fetchSupabaseProducts();
+      if (supaProducts && supaProducts.length > 0) {
+        setCatalog(supaProducts);
+        return;
+      }
+      // 2. Fallback to Express backend or local SQLite
       const res = await fetch('/api/products');
       if (res.ok) {
         const data = (await res.json()) as { products?: Product[] };
@@ -261,25 +280,103 @@ export default function App() {
 
   useEffect(() => {
     refreshCatalog();
-    fetch('/api/settings')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { config?: StoreConfig } | null) => {
-        if (data?.config) setStoreConfig(data.config);
+
+    fetchSupabaseSettings()
+      .then((cfg) => {
+        if (cfg) setStoreConfig(cfg);
+        else {
+          fetch('/api/settings')
+            .then((res) => (res.ok ? res.json() : null))
+            .then((data: { config?: StoreConfig } | null) => {
+              if (data?.config) setStoreConfig(data.config);
+            })
+            .catch(() => {});
+        }
       })
       .catch(() => {});
-    fetch('/api/reviews')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { reviews?: ProductReview[] } | null) => {
-        if (Array.isArray(data?.reviews)) setReviews(data.reviews);
+
+    fetchReviews()
+      .then((revs) => {
+        if (revs && revs.length > 0) setReviews(revs);
+        else {
+          fetch('/api/reviews')
+            .then((res) => (res.ok ? res.json() : null))
+            .then((data: { reviews?: ProductReview[] } | null) => {
+              if (Array.isArray(data?.reviews)) setReviews(data.reviews);
+            })
+            .catch(() => {});
+        }
       })
       .catch(() => {});
   }, [refreshCatalog]);
+
+  // Real-time Supabase subscriptions for orders and inventory updates
+  useEffect(() => {
+    const unsubOrders = subscribeToOrders((newOrder) => {
+      setOrders((prev) => {
+        if (prev.some((o) => o.orderId === newOrder.orderId)) {
+          return prev.map((o) => (o.orderId === newOrder.orderId ? newOrder : o));
+        }
+        return [newOrder, ...prev];
+      });
+    });
+
+    const unsubProducts = subscribeToProducts(() => {
+      refreshCatalog();
+    });
+
+    return () => {
+      unsubOrders();
+      unsubProducts();
+    };
+  }, [refreshCatalog]);
+
+  // Listen to Supabase Auth state changes
+  useEffect(() => {
+    if (!supabase) return;
+    const { data: authListener } = supabase.auth.onAuthStateChange(async (event, session) => {
+      if (session?.user) {
+        const meta = session.user.user_metadata || {};
+        const email = session.user.email || '';
+        const name = meta.full_name || email.split('@')[0] || 'Member';
+        setUser({ name, email });
+        setAuthToken(session.access_token);
+
+        // Fetch customer's orders from Supabase
+        const userOrders = await fetchUserOrders(session.user.id);
+        if (userOrders.length > 0) {
+          setOrders(userOrders);
+        }
+
+        // Fetch customer's saved cart from Supabase
+        const remoteCart = await fetchUserCart(session.user.id);
+        if (remoteCart.length > 0) {
+          setCart(remoteCart);
+        }
+      } else if (event === 'SIGNED_OUT') {
+        setUser(null);
+        setAuthToken(null);
+      }
+    });
+
+    return () => {
+      authListener?.subscription?.unsubscribe();
+    };
+  }, []);
 
   useEffect(() => {
     try {
       localStorage.setItem('karar_matab_cart', JSON.stringify(cart));
     } catch {
       // ignore storage errors
+    }
+    // Sync cart to Supabase cart_items when user is authenticated
+    if (supabase) {
+      supabase.auth.getUser().then(({ data }) => {
+        if (data.user?.id) {
+          syncUserCart(data.user.id, cart).catch(() => {});
+        }
+      });
     }
   }, [cart]);
 
@@ -409,6 +506,14 @@ export default function App() {
       exists ? prev.filter((p) => p.id !== product.id) : [product, ...prev]
     );
     showToast(exists ? `Removed "${product.name}" from Saved` : `Saved "${product.name}" for later`);
+
+    if (supabase) {
+      supabase.auth.getUser().then(({ data }) => {
+        if (data.user?.id) {
+          toggleWishlistItem(data.user.id, product.id, !exists).catch(() => {});
+        }
+      });
+    }
   };
 
   const handleMoveSavedToCart = (product: Product) => {
@@ -432,7 +537,16 @@ export default function App() {
     }
     showToast(`Order #${newOrder.orderId} placed successfully!`);
 
-    // Persist order to backend SQLite database & refresh stock
+    // 1. Persist to Supabase orders, order_items, and update stock
+    if (supabase) {
+      supabase.auth.getUser().then(({ data }) => {
+        createSupabaseOrder(newOrder, data.user?.id ?? null).then(() => {
+          refreshCatalog();
+        });
+      });
+    }
+
+    // 2. Persist order to local SQLite API & refresh stock
     fetch('/api/orders', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -444,27 +558,6 @@ export default function App() {
       .catch(() => {
         // local storage keeps client order history
       });
-
-    if (supabase) {
-      supabase.auth.getUser().then(({ data }) => {
-        supabase
-          ?.from('orders')
-          .insert({
-            order_code: newOrder.orderId,
-            user_id: data.user?.id ?? null,
-            customer_name: newOrder.customerName,
-            phone: newOrder.phone,
-            city: newOrder.city,
-            address: newOrder.address,
-            items: newOrder.items,
-            total_pkr: newOrder.total,
-            status: newOrder.status,
-          })
-          .then(() => {
-            // saved to Supabase orders table when created
-          });
-      });
-    }
 
     return newOrder;
   };
@@ -1287,6 +1380,7 @@ export default function App() {
           savedProducts={savedProducts}
           recentlyViewedProducts={recentlyViewedProducts}
           currency={storeConfig.currency}
+          user={user}
           onMoveSavedToCart={handleMoveSavedToCart}
           onToggleSave={handleToggleSaveProduct}
           onOpenProduct={(p) => openProductPage(p)}
